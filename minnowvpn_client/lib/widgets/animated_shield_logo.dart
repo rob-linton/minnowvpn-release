@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 /// - Rotating dashed outer circle
 /// - Pulsing expanding rings
 /// - Inner static ring
-/// - Pulsing MinnowVPN logo with gradient
+/// - Static MinnowVPN logo with gradient
 ///
 /// Color scheme:
 /// - Green (#22C55E) - Connected state
@@ -70,7 +70,8 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
     final outerRingSize = widget.size * 0.9;
     final pulsingRingsSize = widget.size * 0.8;
     final innerRingSize = widget.size * 0.6;
-    final shieldSize = widget.size * 0.35;
+    // Logo is 150px native - scale proportionally but keep crisp
+    final logoSize = widget.size * 0.5;
 
     return SizedBox(
       width: widget.size,
@@ -140,8 +141,8 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
             },
             child: Image.asset(
               'assets/logo/minnowvpn_logo.png',
-              width: shieldSize,
-              height: shieldSize,
+              width: logoSize,
+              height: logoSize,
               filterQuality: FilterQuality.high,
               color: Colors.white,
               colorBlendMode: BlendMode.srcIn,

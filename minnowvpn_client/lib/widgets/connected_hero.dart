@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'animated_shield_logo.dart';
-
-/// Animated connected state hero widget with green animated shield
+/// Connected state hero widget with logo
 class ConnectedHero extends StatelessWidget {
   const ConnectedHero({super.key});
 
@@ -14,9 +12,13 @@ class ConnectedHero extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const AnimatedShieldLogo(
+        // Logo with green color filter
+        Image.asset(
+          'assets/logo/minnowvpn_logo.png',
+          width: 120,
+          height: 120,
           color: greenColor,
-          size: 200,
+          colorBlendMode: BlendMode.srcIn,
         ),
         const SizedBox(height: 24),
         const Text(
