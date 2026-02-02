@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 /// - Rotating dashed outer circle
 /// - Pulsing expanding rings
 /// - Inner static ring
-/// - Pulsing shield icon with gradient
+/// - Pulsing MinnowVPN logo with gradient
 ///
 /// Color scheme:
 /// - Green (#22C55E) - Connected state
@@ -154,10 +154,12 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
                       ],
                     ).createShader(bounds);
                   },
-                  child: Icon(
-                    Icons.shield_outlined,
-                    size: shieldSize,
+                  child: Image.asset(
+                    'assets/logo/minnowvpn_logo.png',
+                    width: shieldSize,
+                    height: shieldSize,
                     color: Colors.white,
+                    colorBlendMode: BlendMode.srcIn,
                   ),
                 ),
               );
