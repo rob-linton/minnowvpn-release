@@ -253,7 +253,8 @@ impl SessionManager {
         }
 
         self.current_session = Some(session);
-        self.handshake_state = HandshakeState::Complete;
+        // Reset to None so needs_rekey() can trigger future rekeys
+        self.handshake_state = HandshakeState::None;
         self.handshake_started = None;
         self.pending_sender_index = None;
 

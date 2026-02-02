@@ -388,6 +388,7 @@ impl WireGuardClient {
                         tracing::info!("Session needs rekey, initiating new handshake...");
                         if let Err(e) = self.perform_handshake().await {
                             tracing::warn!("Rekey handshake failed: {}", e);
+                            self.sessions.cancel_handshake();
                         }
                     }
                 }
