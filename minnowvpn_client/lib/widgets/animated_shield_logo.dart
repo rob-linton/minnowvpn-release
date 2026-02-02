@@ -38,6 +38,16 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
   late AnimationController _rotateController;
   late AnimationController _waveController;
 
+  /// Select the appropriate logo asset based on display size to avoid runtime rescaling
+  String _getLogoAsset() {
+    final logoSize = widget.size * 0.5;
+    if (logoSize <= 64) {
+      return 'assets/logo/minnowvpn_logo_64.png';
+    } else {
+      return 'assets/logo/minnowvpn_logo_100.png';
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -70,7 +80,7 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
     final outerRingSize = widget.size * 0.9;
     final pulsingRingsSize = widget.size * 0.8;
     final innerRingSize = widget.size * 0.6;
-    // Logo is 150px native - scale proportionally but keep crisp
+    // Logo is 200px native - scale proportionally
     final logoSize = widget.size * 0.5;
 
     return SizedBox(
@@ -127,26 +137,12 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
             ),
           ),
 
-          // Shield icon - static to avoid jitter from scale transforms
-          ShaderMask(
-            shaderCallback: (bounds) {
-              return LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  widget.color.withValues(alpha: 0.9),
-                  widget.color.withValues(alpha: 0.7),
-                ],
-              ).createShader(bounds);
-            },
-            child: Image.asset(
-              'assets/logo/minnowvpn_logo.png',
-              width: logoSize,
-              height: logoSize,
-              filterQuality: FilterQuality.high,
-              color: Colors.white,
-              colorBlendMode: BlendMode.srcIn,
-            ),
+          // Logo - select appropriate size to avoid runtime rescaling
+          Image.asset(
+            _getLogoAsset(),
+            width: logoSize,
+            height: logoSize,
+            filterQuality: FilterQuality.high,
           ),
         ],
       ),

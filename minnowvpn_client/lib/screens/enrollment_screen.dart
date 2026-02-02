@@ -251,6 +251,22 @@ class _EnrollmentScreenState extends ConsumerState<EnrollmentScreen> {
                       ),
                     ),
 
+                    const SizedBox(height: 16),
+
+                    // Cancel button
+                    SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+
                     const SizedBox(height: 24),
 
                     // Skip / Manual config link

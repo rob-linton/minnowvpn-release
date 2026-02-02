@@ -23,6 +23,7 @@ class BandwidthState {
   final double currentDownloadSpeed;
   final int totalBytesSent;
   final int totalBytesReceived;
+  final double displayMax; // Decaying max for smooth Y-axis scaling
 
   const BandwidthState({
     this.dataPoints = const [],
@@ -30,6 +31,7 @@ class BandwidthState {
     this.currentDownloadSpeed = 0,
     this.totalBytesSent = 0,
     this.totalBytesReceived = 0,
+    this.displayMax = 1024,
   });
 
   factory BandwidthState.empty() => const BandwidthState();
@@ -40,6 +42,7 @@ class BandwidthState {
     double? currentDownloadSpeed,
     int? totalBytesSent,
     int? totalBytesReceived,
+    double? displayMax,
   }) {
     return BandwidthState(
       dataPoints: dataPoints ?? this.dataPoints,
@@ -47,31 +50,36 @@ class BandwidthState {
       currentDownloadSpeed: currentDownloadSpeed ?? this.currentDownloadSpeed,
       totalBytesSent: totalBytesSent ?? this.totalBytesSent,
       totalBytesReceived: totalBytesReceived ?? this.totalBytesReceived,
+      displayMax: displayMax ?? this.displayMax,
     );
   }
 
-  /// Get max speed for Y-axis scaling
-  double get maxSpeed {
-    if (dataPoints.isEmpty) return 1024; // 1 KB/s minimum
-    double max = 1024;
-    for (final point in dataPoints) {
-      if (point.uploadSpeed > max) max = point.uploadSpeed;
-      if (point.downloadSpeed > max) max = point.downloadSpeed;
-    }
-    return max * 1.1; // Add 10% padding
-  }
+  /// Get max speed for Y-axis scaling (uses decaying max for smooth transitions)
+  double get maxSpeed => displayMax * 1.1; // Add 10% padding
 }
 
 /// Notifier for bandwidth state management
 class BandwidthNotifier extends StateNotifier<BandwidthState> {
   static const maxDataPoints = 60; // 60 seconds of history
+  static const _decayFactor = 0.98; // 2% decay per update for smooth scaling
 
   final List<BandwidthDataPoint> _dataPoints = [];
   int _lastBytesSent = 0;
   int _lastBytesReceived = 0;
   DateTime? _lastUpdate;
+  double _displayMax = 1024; // Decaying max for smooth Y-axis scaling
 
   BandwidthNotifier() : super(BandwidthState.empty());
+
+  /// Calculate the actual max speed from current data points
+  double _calculateActualMax() {
+    double max = 1024; // 1 KB/s minimum
+    for (final point in _dataPoints) {
+      if (point.uploadSpeed > max) max = point.uploadSpeed;
+      if (point.downloadSpeed > max) max = point.downloadSpeed;
+    }
+    return max;
+  }
 
   /// Update bandwidth data from VPN status
   void updateFromStatus(VpnStatus status) {
@@ -114,12 +122,26 @@ class BandwidthNotifier extends StateNotifier<BandwidthState> {
     _lastBytesReceived = status.bytesReceived;
     _lastUpdate = now;
 
+    // Update display max with decay logic for smooth Y-axis scaling
+    final actualMax = _calculateActualMax();
+    if (actualMax > _displayMax) {
+      // Immediate increase for spikes (responsive)
+      _displayMax = actualMax;
+    } else {
+      // Gradual decay: max of actual or decayed previous (smooth)
+      // At 2% decay per update (~1/sec), takes ~50 updates to halve
+      _displayMax = actualMax > _displayMax * _decayFactor
+          ? actualMax
+          : _displayMax * _decayFactor;
+    }
+
     state = BandwidthState(
       dataPoints: List.unmodifiable(_dataPoints),
       currentUploadSpeed: uploadSpeed,
       currentDownloadSpeed: downloadSpeed,
       totalBytesSent: status.bytesSent,
       totalBytesReceived: status.bytesReceived,
+      displayMax: _displayMax,
     );
   }
 
@@ -129,6 +151,7 @@ class BandwidthNotifier extends StateNotifier<BandwidthState> {
     _lastBytesSent = 0;
     _lastBytesReceived = 0;
     _lastUpdate = null;
+    _displayMax = 1024; // Reset to minimum
     state = BandwidthState.empty();
   }
 }

@@ -211,8 +211,7 @@ class BandwidthGraph extends ConsumerWidget {
           ),
         ),
       ),
-      duration: const Duration(milliseconds: 150),
-      curve: Curves.easeInOut,
+      duration: Duration.zero, // Disable animation - real-time data shifts every update
     );
   }
 

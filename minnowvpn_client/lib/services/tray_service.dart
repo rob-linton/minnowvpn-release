@@ -63,9 +63,8 @@ class TrayService with TrayListener {
     // Use platform-specific icon format
     String iconPath;
     if (Platform.isMacOS) {
-      // Use Template icons on macOS for proper menu bar appearance
-      // Template icons are monochrome and tinted by the system
-      iconPath = 'assets/icons/${iconName}Template.png';
+      // Use full-detail PNG icons to preserve logo details in menu bar
+      iconPath = 'assets/icons/$iconName.png';
     } else if (Platform.isWindows) {
       iconPath = 'assets/icons/$iconName.ico';
     } else {

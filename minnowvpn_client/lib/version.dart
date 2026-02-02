@@ -10,11 +10,11 @@ class AppVersion {
   static const int buildNumber = 10001;
 
   /// Git commit hash (short form)
-  static const String gitCommit = 'ab495b3';
+  static const String gitCommit = 'e4b0c20';
 
   /// Build timestamp (ISO 8601)
-  static const String buildDate = '2026-02-02T04:39:17Z';
+  static const String buildDate = '2026-02-02T12:47:00Z';
 
   /// Full version string for display
-  static const String fullVersion = '1.0.1 (ab495b3)';
+  static const String fullVersion = '1.0.1 (e4b0c20)';
 }

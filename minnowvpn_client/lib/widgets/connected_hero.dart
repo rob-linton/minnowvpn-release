@@ -12,13 +12,11 @@ class ConnectedHero extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        // Logo with green color filter
+        // Logo - display full detail at native size (128x128)
         Image.asset(
-          'assets/logo/minnowvpn_logo.png',
-          width: 120,
-          height: 120,
-          color: greenColor,
-          colorBlendMode: BlendMode.srcIn,
+          'assets/logo/minnowvpn_connected.png',
+          width: 128,
+          height: 128,
         ),
         const SizedBox(height: 24),
         const Text(

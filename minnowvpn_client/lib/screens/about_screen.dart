@@ -104,6 +104,23 @@ class AboutScreen extends StatelessWidget {
                         color: isDark ? Colors.grey[600] : Colors.grey[500],
                       ),
                     ),
+
+                    const SizedBox(height: 32),
+
+                    // Close button
+                    SizedBox(
+                      width: 120,
+                      height: 40,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text('Close'),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -120,31 +137,15 @@ class AboutScreen extends StatelessWidget {
       child: Container(
         height: 48,
         color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
-        child: Row(
-          children: [
-            // Back button
-            IconButton(
-              icon: Icon(
-                Icons.arrow_back,
-                size: 20,
-                color: isDark ? Colors.white70 : Colors.black54,
-              ),
-              onPressed: () => Navigator.pop(context),
-              tooltip: 'Back',
+        child: Center(
+          child: Text(
+            'About',
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: isDark ? Colors.white : Colors.black87,
             ),
-            const Spacer(),
-            Text(
-              'About',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            const Spacer(),
-            // Spacer for visual balance (matches back button width)
-            const SizedBox(width: 48),
-          ],
+          ),
         ),
       ),
     );
