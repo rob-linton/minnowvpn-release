@@ -119,12 +119,15 @@ prepare_distribution() {
 build_component_pkg() {
     log_info "Building component package..."
 
+    # Use component plist to prevent bundle relocation
+    # (macOS installer would otherwise relocate to existing app locations)
     pkgbuild \
         --root "$PKG_ROOT" \
         --scripts "$SCRIPT_DIR/pkg/scripts" \
         --identifier "$IDENTIFIER" \
         --version "$VERSION" \
         --ownership recommended \
+        --component-plist "$SCRIPT_DIR/pkg/component.plist" \
         "$BUILD_DIR/minnowvpn-component.pkg"
 
     log_info "Component package created"

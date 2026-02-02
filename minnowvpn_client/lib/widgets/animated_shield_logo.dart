@@ -35,19 +35,12 @@ class AnimatedShieldLogo extends StatefulWidget {
 
 class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
     with TickerProviderStateMixin {
-  late AnimationController _pulseController;
   late AnimationController _rotateController;
   late AnimationController _waveController;
 
   @override
   void initState() {
     super.initState();
-
-    // Slow pulse for the shield
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2000),
-    )..repeat(reverse: true);
 
     // Rotating dashed circle
     _rotateController = AnimationController(
@@ -64,7 +57,6 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
 
   @override
   void dispose() {
-    _pulseController.dispose();
     _rotateController.dispose();
     _waveController.dispose();
     super.dispose();
@@ -134,36 +126,26 @@ class _AnimatedShieldLogoState extends State<AnimatedShieldLogo>
             ),
           ),
 
-          // Shield icon with pulse
-          AnimatedBuilder(
-            animation: _pulseController,
-            builder: (context, child) {
-              final scale = 1.0 + (_pulseController.value * 0.05);
-              final opacity = 0.6 + (_pulseController.value * 0.4);
-
-              return Transform.scale(
-                scale: scale,
-                child: ShaderMask(
-                  shaderCallback: (bounds) {
-                    return LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        widget.color.withValues(alpha: opacity),
-                        widget.color.withValues(alpha: opacity * 0.7),
-                      ],
-                    ).createShader(bounds);
-                  },
-                  child: Image.asset(
-                    'assets/logo/minnowvpn_logo.png',
-                    width: shieldSize,
-                    height: shieldSize,
-                    color: Colors.white,
-                    colorBlendMode: BlendMode.srcIn,
-                  ),
-                ),
-              );
+          // Shield icon - static to avoid jitter from scale transforms
+          ShaderMask(
+            shaderCallback: (bounds) {
+              return LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  widget.color.withValues(alpha: 0.9),
+                  widget.color.withValues(alpha: 0.7),
+                ],
+              ).createShader(bounds);
             },
+            child: Image.asset(
+              'assets/logo/minnowvpn_logo.png',
+              width: shieldSize,
+              height: shieldSize,
+              filterQuality: FilterQuality.high,
+              color: Colors.white,
+              colorBlendMode: BlendMode.srcIn,
+            ),
           ),
         ],
       ),

@@ -73,6 +73,16 @@ rm -f /var/run/minnowvpn/auth-token
 # Create group
 if ! getent group minnowvpn > /dev/null 2>&1; then
     groupadd -f minnowvpn
+    # Flush nscd cache if running (some systems cache group info)
+    if command -v nscd &>/dev/null && pidof nscd &>/dev/null; then
+        nscd -i group 2>/dev/null || true
+    fi
+fi
+
+# Verify group exists before proceeding with chown
+if ! getent group minnowvpn > /dev/null 2>&1; then
+    echo "ERROR: Failed to create group minnowvpn" >&2
+    exit 1
 fi
 
 # Set directory permissions
@@ -87,9 +97,9 @@ setcap cap_net_admin,cap_net_raw,cap_net_bind_service=eip /usr/local/bin/minnowv
 
 # Enable and start service (if systemd is running)
 if pidof systemd &>/dev/null; then
-    systemctl daemon-reload
-    systemctl enable minnowvpn
-    systemctl start minnowvpn
+    systemctl daemon-reload || true
+    systemctl enable minnowvpn || true
+    systemctl start minnowvpn || true
 fi
 
 # Update desktop database

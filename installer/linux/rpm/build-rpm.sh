@@ -70,12 +70,46 @@ rm -rf "minnowvpn-$VERSION"
 log_info "Preparing spec file..."
 sed "s/%{VERSION}/$VERSION/g" "$SCRIPT_DIR/minnowvpn.spec" > "$RPMBUILD_DIR/SPECS/minnowvpn.spec"
 
+# Detect if we should disable stripping
+# - DISABLE_STRIP env var: set by docker-build.sh for cross-platform builds
+# - Cross-compilation: detected by comparing host and target architectures
+HOST_ARCH=$(uname -m)
+SKIP_STRIP=false
+
+# Check environment variable first (set by Docker build)
+if [ "${DISABLE_STRIP:-false}" = "true" ]; then
+    SKIP_STRIP=true
+    log_info "DISABLE_STRIP=true: stripping disabled via environment"
+elif [ "$HOST_ARCH" = "x86_64" ] && [ "$RPM_ARCH" = "aarch64" ]; then
+    SKIP_STRIP=true
+elif [ "$HOST_ARCH" = "aarch64" ] && [ "$RPM_ARCH" = "x86_64" ]; then
+    SKIP_STRIP=true
+fi
+
 # Build the RPM
 log_info "Building RPM..."
-rpmbuild --define "_topdir $RPMBUILD_DIR" \
-         --define "version $VERSION" \
-         --target "$RPM_ARCH" \
-         -bb "$RPMBUILD_DIR/SPECS/minnowvpn.spec"
+if [ "$SKIP_STRIP" = true ]; then
+    log_info "Disabling strip (cross-compilation or DISABLE_STRIP set)"
+    # Disable all stripping mechanisms:
+    # - __strip: the strip binary path
+    # - __brp_strip: the brp-strip script
+    # - __brp_strip_static_archive: strip for static archives
+    # - __brp_strip_comment_note: strip comment/note sections
+    rpmbuild --define "_topdir $RPMBUILD_DIR" \
+             --define "version $VERSION" \
+             --define "__strip /bin/true" \
+             --define "__brp_strip /bin/true" \
+             --define "__brp_strip_static_archive /bin/true" \
+             --define "__brp_strip_comment_note /bin/true" \
+             --define "_enable_debug_packages 0" \
+             --target "$RPM_ARCH" \
+             -bb "$RPMBUILD_DIR/SPECS/minnowvpn.spec"
+else
+    rpmbuild --define "_topdir $RPMBUILD_DIR" \
+             --define "version $VERSION" \
+             --target "$RPM_ARCH" \
+             -bb "$RPMBUILD_DIR/SPECS/minnowvpn.spec"
+fi
 
 # Move RPM to build directory
 mv "$RPMBUILD_DIR/RPMS/$RPM_ARCH"/*.rpm "$BUILD_DIR/"

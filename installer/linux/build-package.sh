@@ -134,13 +134,42 @@ docker_build() {
     log_info "Target architecture: $TARGET_ARCH"
     log_info "Package format: $TARGET_FORMAT"
 
+    # Detect if we're cross-compiling (host != target platform)
+    # When cross-compiling, we need to disable stripping because
+    # the native strip binary can't handle cross-arch binaries
+    local host_arch
+    host_arch=$(uname -m)
+    local disable_strip="false"
+    case "$docker_platform" in
+        linux/arm64|linux/aarch64)
+            if [ "$host_arch" != "aarch64" ] && [ "$host_arch" != "arm64" ]; then
+                disable_strip="true"
+                log_info "Cross-platform build detected: disabling strip"
+            fi
+            ;;
+        linux/amd64|linux/x86_64)
+            if [ "$host_arch" != "x86_64" ]; then
+                disable_strip="true"
+                log_info "Cross-platform build detected: disabling strip"
+            fi
+            ;;
+    esac
+
     # Build the Docker image with packages
     log_step "Building Docker image (this may take a while on first run)..."
 
+    # Use --no-cache when cross-compiling to ensure DISABLE_STRIP is picked up
+    local cache_flag=""
+    if [ "$disable_strip" = "true" ]; then
+        cache_flag="--no-cache"
+    fi
+
     docker build \
+        $cache_flag \
         --platform "$docker_platform" \
         --build-arg VERSION="$VERSION" \
         --build-arg TARGET_FORMAT="$TARGET_FORMAT" \
+        --build-arg DISABLE_STRIP="$disable_strip" \
         -f "$SCRIPT_DIR/Dockerfile.build" \
         -t minnowvpn-linux-builder:latest \
         "$PROJECT_ROOT"

@@ -63,14 +63,15 @@ class UninstallService {
 
     // Use osascript to run with administrator privileges
     // This will show the macOS password prompt
-    final appleScript = '''
-do shell script "'\$scriptPath' --all" with administrator privileges
-''';
+    // For paths with spaces, we need to escape quotes for the shell inside AppleScript
+    // The path needs to be quoted with escaped quotes: \"path with spaces\"
+    final appleScript =
+        'do shell script "\\"$scriptPath\\" --all" with administrator privileges';
 
     try {
       final result = await Process.run(
         'osascript',
-        ['-e', appleScript.replaceAll('\$scriptPath', scriptPath)],
+        ['-e', appleScript],
       );
 
       if (result.exitCode == 0) {

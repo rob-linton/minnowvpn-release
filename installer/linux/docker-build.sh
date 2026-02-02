@@ -35,10 +35,29 @@ fi
 
 log_step "Building Linux packages in Docker container..."
 
+# Detect if we're cross-compiling (host != target platform)
+HOST_ARCH=$(uname -m)
+DISABLE_STRIP="false"
+case "$PLATFORM" in
+    linux/arm64|linux/aarch64)
+        if [ "$HOST_ARCH" != "aarch64" ] && [ "$HOST_ARCH" != "arm64" ]; then
+            DISABLE_STRIP="true"
+            log_info "Cross-platform build detected: disabling strip"
+        fi
+        ;;
+    linux/amd64|linux/x86_64)
+        if [ "$HOST_ARCH" != "x86_64" ]; then
+            DISABLE_STRIP="true"
+            log_info "Cross-platform build detected: disabling strip"
+        fi
+        ;;
+esac
+
 # Build using Docker
 docker build \
     --platform "$PLATFORM" \
     --build-arg VERSION="$VERSION" \
+    --build-arg DISABLE_STRIP="$DISABLE_STRIP" \
     -f "$SCRIPT_DIR/Dockerfile.build" \
     -t minnowvpn-linux-builder \
     "$PROJECT_ROOT"

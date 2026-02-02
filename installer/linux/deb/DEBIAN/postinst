@@ -20,15 +20,25 @@ echo "Setting up minnowvpn group..."
 if ! getent group "$MINNOWVPN_GROUP" > /dev/null 2>&1; then
     echo "Creating group: $MINNOWVPN_GROUP"
     groupadd -f "$MINNOWVPN_GROUP"
+
+    # Flush nscd cache if running (some systems cache group info)
+    if command -v nscd &>/dev/null && pidof nscd &>/dev/null; then
+        nscd -i group 2>/dev/null || true
+    fi
+fi
+
+# Verify group exists before proceeding
+if ! getent group "$MINNOWVPN_GROUP" > /dev/null 2>&1; then
+    echo "ERROR: Failed to create group $MINNOWVPN_GROUP"
+    exit 1
 fi
 
 # Add the user who ran the installation to the group
 # This allows them to access the auth token without sudo
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
-    if ! id -nG "$SUDO_USER" 2>/dev/null | grep -qw "$MINNOWVPN_GROUP"; then
-        echo "Adding user $SUDO_USER to $MINNOWVPN_GROUP group"
-        usermod -aG "$MINNOWVPN_GROUP" "$SUDO_USER"
-    fi
+    echo "Adding user $SUDO_USER to $MINNOWVPN_GROUP group"
+    # Use || true in case user is already in group or other benign errors
+    usermod -aG "$MINNOWVPN_GROUP" "$SUDO_USER" 2>/dev/null || true
 fi
 
 # ============================================================================
@@ -64,15 +74,15 @@ fi
 if pidof systemd &>/dev/null; then
     echo "Configuring systemd service..."
 
-    systemctl daemon-reload
-    systemctl enable "$SERVICE_NAME"
+    systemctl daemon-reload || true
+    systemctl enable "$SERVICE_NAME" || true
 
     # ============================================================================
     # Start the service
     # ============================================================================
     echo "Starting MinnowVPN service..."
 
-    systemctl start "$SERVICE_NAME"
+    systemctl start "$SERVICE_NAME" || true
 
     # Wait a moment for service to start
     sleep 2

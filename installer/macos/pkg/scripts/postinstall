@@ -25,27 +25,51 @@ log() {
 create_minnowvpn_group() {
     log "Setting up minnowvpn group..."
 
-    # Check if group exists
-    if ! dscl . -read /Groups/$MINNOWVPN_GROUP &>/dev/null; then
-        log "Creating group: $MINNOWVPN_GROUP"
-        dscl . -create /Groups/$MINNOWVPN_GROUP
-        dscl . -create /Groups/$MINNOWVPN_GROUP PrimaryGroupID $MINNOWVPN_GID
-        dscl . -create /Groups/$MINNOWVPN_GROUP RealName "MinnowVPN Users"
-    else
+    # Check if group already exists
+    if dscl . -read /Groups/$MINNOWVPN_GROUP &>/dev/null; then
         log "Group $MINNOWVPN_GROUP already exists"
+    else
+        log "Creating group: $MINNOWVPN_GROUP"
+        # Use dseditgroup which is the recommended way to manage groups on macOS
+        # -o create: create the group
+        # -r: real name
+        # -i: gid
+        if dseditgroup -o create -r "MinnowVPN Users" -i $MINNOWVPN_GID $MINNOWVPN_GROUP 2>/dev/null; then
+            log "Group created successfully"
+        else
+            # Fallback to dscl if dseditgroup fails
+            log "dseditgroup failed, trying dscl..."
+            dscl . -create /Groups/$MINNOWVPN_GROUP
+            dscl . -create /Groups/$MINNOWVPN_GROUP PrimaryGroupID $MINNOWVPN_GID
+            dscl . -create /Groups/$MINNOWVPN_GROUP RealName "MinnowVPN Users"
+            log "Group created with dscl"
+        fi
+    fi
+
+    # Flush directory services cache so the group is immediately visible
+    log "Flushing directory services cache..."
+    dscacheutil -flushcache 2>/dev/null || true
+    sleep 1
+
+    # Verify group exists before proceeding
+    if ! dscl . -read /Groups/$MINNOWVPN_GROUP &>/dev/null; then
+        log "ERROR: Failed to create group $MINNOWVPN_GROUP"
+        exit 1
     fi
 
     # Add the console user to the group
     local console_user
     console_user=$(stat -f '%Su' /dev/console 2>/dev/null || echo "")
     if [ -n "$console_user" ] && [ "$console_user" != "root" ]; then
-        if ! dscl . -read /Groups/$MINNOWVPN_GROUP GroupMembership 2>/dev/null | grep -q "$console_user"; then
-            log "Adding user $console_user to $MINNOWVPN_GROUP group"
-            dscl . -append /Groups/$MINNOWVPN_GROUP GroupMembership "$console_user"
-        else
-            log "User $console_user already in $MINNOWVPN_GROUP group"
-        fi
+        log "Adding user $console_user to $MINNOWVPN_GROUP group"
+        # dseditgroup -o edit -a adds user to group, -t user specifies user type
+        dseditgroup -o edit -a "$console_user" -t user $MINNOWVPN_GROUP 2>/dev/null || true
     fi
+
+    # Final cache flush to ensure group is visible for subsequent chown commands
+    dscacheutil -flushcache 2>/dev/null || true
+
+    log "Group setup completed"
 }
 
 # Create required directories
@@ -57,13 +81,23 @@ create_directories() {
     mkdir -p "$DATA_DIR"
     mkdir -p "$TOKEN_DIR"
 
+    # Get the actual GID of the minnowvpn group (use numeric GID for chown
+    # because the installer sandbox may not resolve group names correctly)
+    local gid
+    gid=$(dscl . -read /Groups/$MINNOWVPN_GROUP PrimaryGroupID 2>/dev/null | awk '{print $2}')
+    if [ -z "$gid" ]; then
+        log "WARNING: Could not get GID for $MINNOWVPN_GROUP, using default $MINNOWVPN_GID"
+        gid=$MINNOWVPN_GID
+    fi
+    log "Using GID $gid for group $MINNOWVPN_GROUP"
+
     # Set permissions on data directory (root:minnowvpn, 750)
     # Stores persistent connection state for auto-reconnect on boot
-    chown root:$MINNOWVPN_GROUP "$DATA_DIR"
+    chown root:$gid "$DATA_DIR"
     chmod 750 "$DATA_DIR"
 
     # Set permissions on token directory (root:minnowvpn, 750)
-    chown root:$MINNOWVPN_GROUP "$TOKEN_DIR"
+    chown root:$gid "$TOKEN_DIR"
     chmod 750 "$TOKEN_DIR"
 }
 

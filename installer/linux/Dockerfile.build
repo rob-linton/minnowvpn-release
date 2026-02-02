@@ -5,10 +5,12 @@ FROM debian:bookworm-slim AS builder
 
 ARG VERSION=1.0.0
 ARG TARGET_FORMAT=all
+ARG DISABLE_STRIP=false
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV VERSION=${VERSION}
 ENV TARGET_FORMAT=${TARGET_FORMAT}
+ENV DISABLE_STRIP=${DISABLE_STRIP}
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y \
@@ -72,6 +74,7 @@ RUN flutter pub get && \
 WORKDIR /build/installer/linux
 
 # Determine architecture and build packages
+# Note: Including DISABLE_STRIP in echo ensures Docker invalidates cache when value changes
 RUN ARCH=$(uname -m) && \
     case "$ARCH" in \
         x86_64|amd64) ARCH="x86_64" ;; \
@@ -80,6 +83,7 @@ RUN ARCH=$(uname -m) && \
     echo "Building packages for architecture: $ARCH" && \
     echo "Version: $VERSION" && \
     echo "Format: $TARGET_FORMAT" && \
+    echo "Disable strip: $DISABLE_STRIP" && \
     if [ "$TARGET_FORMAT" = "deb" ] || [ "$TARGET_FORMAT" = "all" ]; then \
         chmod +x deb/build-deb.sh && \
         ./deb/build-deb.sh "$VERSION" "$ARCH"; \
