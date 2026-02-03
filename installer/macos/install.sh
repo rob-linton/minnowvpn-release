@@ -64,8 +64,8 @@ find_binary() {
     local binary_path=""
 
     # Check various locations
-    if [ -f "$SCRIPT_DIR/../../target/release/minnowvpn" ]; then
-        binary_path="$SCRIPT_DIR/../../target/release/minnowvpn"
+    if [ -f "$SCRIPT_DIR/../../minnowvpn-service/target/release/minnowvpn" ]; then
+        binary_path="$SCRIPT_DIR/../../minnowvpn-service/target/release/minnowvpn"
     elif [ -f "$SCRIPT_DIR/minnowvpn-service" ]; then
         binary_path="$SCRIPT_DIR/minnowvpn-service"
     elif [ -f "/tmp/minnowvpn-service" ]; then

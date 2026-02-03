@@ -252,13 +252,13 @@ main() {
     fi
 
     # Update Cargo.toml (uses base version without pre-release)
-    update_file "$PROJECT_ROOT/Cargo.toml" \
+    update_file "$PROJECT_ROOT/minnowvpn-service/Cargo.toml" \
         "s/^version = \".*\"/version = \"$base_version\"/" \
         "version = \"$base_version\"" \
         "$dry_run"
 
-    # Update minnowvpn-server/pubspec.yaml
-    update_file "$PROJECT_ROOT/minnowvpn-server/pubspec.yaml" \
+    # Update minnowvpn_server/pubspec.yaml
+    update_file "$PROJECT_ROOT/minnowvpn_server/pubspec.yaml" \
         "s/^version: .*/version: $new_version/" \
         "version: $new_version" \
         "$dry_run"
@@ -304,8 +304,8 @@ main() {
         echo ""
         echo "Files updated:"
         echo "  - VERSION"
-        echo "  - Cargo.toml"
-        echo "  - minnowvpn-server/pubspec.yaml"
+        echo "  - minnowvpn-service/Cargo.toml"
+        echo "  - minnowvpn_server/pubspec.yaml"
         echo "  - minnowvpn_client/pubspec.yaml"
         echo "  - minnowvpn_console/pubspec.yaml"
         echo "  - installer/windows/minnowvpn.nsi"

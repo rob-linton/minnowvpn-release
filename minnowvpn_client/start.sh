@@ -20,9 +20,9 @@ echo ""
 echo -e "${YELLOW}Stopping any existing instances...${NC}"
 
 # Kill existing Rust daemon
-if pgrep -f "minnowvpn-poc.*--daemon" > /dev/null 2>&1; then
+if pgrep -f "minnowvpn.*--daemon" > /dev/null 2>&1; then
     echo "  Stopping existing daemon..."
-    sudo pkill -f "minnowvpn-poc.*--daemon" 2>/dev/null || true
+    sudo pkill -f "minnowvpn.*--daemon" 2>/dev/null || true
     sleep 1
 fi
 
@@ -34,10 +34,10 @@ if pgrep -f "minnowvpn_client" > /dev/null 2>&1; then
 fi
 
 # Check if Rust binary exists
-RUST_BINARY="$PROJECT_ROOT/target/release/minnowvpn-poc"
+RUST_BINARY="$PROJECT_ROOT/minnowvpn-service/target/release/minnowvpn"
 if [ ! -f "$RUST_BINARY" ]; then
     echo -e "${YELLOW}Rust binary not found. Building...${NC}"
-    cd "$PROJECT_ROOT"
+    cd "$PROJECT_ROOT/minnowvpn-service"
     cargo build --release
 fi
 
@@ -121,7 +121,7 @@ cleanup() {
 
     # Kill daemon
     echo "  Stopping daemon..."
-    sudo pkill -f "minnowvpn-poc.*--daemon" 2>/dev/null || true
+    sudo pkill -f "minnowvpn.*--daemon" 2>/dev/null || true
 
     echo -e "${GREEN}Done${NC}"
     exit 0

@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Copy Cargo files first for better layer caching
-COPY Cargo.toml Cargo.lock ./
+COPY minnowvpn-service/Cargo.toml minnowvpn-service/Cargo.lock ./
 
 # Create a dummy main.rs to build dependencies
 RUN mkdir src && \
@@ -29,7 +29,7 @@ RUN mkdir src && \
     rm -rf src
 
 # Copy actual source code
-COPY src/ ./src/
+COPY minnowvpn-service/src/ ./src/
 
 # Build the actual binary
 RUN cargo build --release && \

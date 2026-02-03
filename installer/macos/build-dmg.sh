@@ -71,7 +71,7 @@ clean_build() {
 build_rust_binary() {
     log_step "Building Rust daemon (universal binary)..."
 
-    cd "$PROJECT_ROOT"
+    cd "$PROJECT_ROOT/minnowvpn-service"
 
     # Check if we can build for both architectures
     local can_build_x86=false
@@ -97,8 +97,8 @@ build_rust_binary() {
 
         # Create universal binary with lipo
         lipo -create \
-            "$PROJECT_ROOT/target/x86_64-apple-darwin/release/minnowvpn" \
-            "$PROJECT_ROOT/target/aarch64-apple-darwin/release/minnowvpn" \
+            "$PROJECT_ROOT/minnowvpn-service/target/x86_64-apple-darwin/release/minnowvpn" \
+            "$PROJECT_ROOT/minnowvpn-service/target/aarch64-apple-darwin/release/minnowvpn" \
             -output "$BUILD_DIR/minnowvpn-service"
 
         log_info "Universal binary created"
@@ -108,7 +108,7 @@ build_rust_binary() {
         echo "  rustup target add x86_64-apple-darwin aarch64-apple-darwin"
 
         cargo build --release
-        cp "$PROJECT_ROOT/target/release/minnowvpn" "$BUILD_DIR/minnowvpn-service"
+        cp "$PROJECT_ROOT/minnowvpn-service/target/release/minnowvpn" "$BUILD_DIR/minnowvpn-service"
 
         log_info "Native binary created"
     fi

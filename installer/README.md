@@ -13,10 +13,10 @@ elevated privileges to create TUN devices for VPN tunneling.
 Before installing, build the release binary:
 
 ```bash
-cargo build --release
+cd minnowvpn-service && cargo build --release
 ```
 
-The binary will be at `target/release/minnowvpn` (or `minnowvpn.exe` on Windows).
+The binary will be at `minnowvpn-service/target/release/minnowvpn` (or `minnowvpn.exe` on Windows).
 
 ## macOS Installation
 

@@ -80,7 +80,7 @@ cargo build --release
 ### 2. Start the Server
 
 ```bash
-cd minnowvpn-server
+cd minnowvpn_server
 
 # Configure database connection
 cp .env.example .env
@@ -131,31 +131,31 @@ flutter build macos --release   # or linux, windows
 #### Client Mode (Connect to VPN Server)
 ```bash
 # Auto-detected if peer has Endpoint
-sudo ./target/release/minnowvpn -c client.conf
+sudo ./minnowvpn-service/target/release/minnowvpn -c client.conf
 
 # Force client mode
-sudo ./target/release/minnowvpn -c client.conf --client
+sudo ./minnowvpn-service/target/release/minnowvpn -c client.conf --client
 
 # With verbose logging
-sudo ./target/release/minnowvpn -c client.conf -v
+sudo ./minnowvpn-service/target/release/minnowvpn -c client.conf -v
 ```
 
 #### Server Mode (Accept Incoming Connections)
 ```bash
 # Auto-detected if ListenPort set and no peer Endpoint
-sudo ./target/release/minnowvpn -c server.conf
+sudo ./minnowvpn-service/target/release/minnowvpn -c server.conf
 
 # Force server mode
-sudo ./target/release/minnowvpn -c server.conf --server
+sudo ./minnowvpn-service/target/release/minnowvpn -c server.conf --server
 ```
 
 #### Daemon Mode (For UI Control)
 ```bash
 # Run as daemon with default socket
-sudo ./target/release/minnowvpn --daemon
+sudo ./minnowvpn-service/target/release/minnowvpn --daemon
 
 # Run with custom socket path
-sudo ./target/release/minnowvpn --daemon --socket /custom/path.sock
+sudo ./minnowvpn-service/target/release/minnowvpn --daemon --socket /custom/path.sock
 ```
 
 ### Daemon IPC Protocol
@@ -422,7 +422,7 @@ cargo check
 ### Server (Dart)
 
 ```bash
-cd minnowvpn-server
+cd minnowvpn_server
 dart pub get
 dart run bin/server.dart
 ```

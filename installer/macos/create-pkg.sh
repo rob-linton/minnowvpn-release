@@ -42,8 +42,8 @@ check_daemon_binary() {
     # Check build output locations
     if [ -f "$BUILD_DIR/minnowvpn-service" ]; then
         binary_path="$BUILD_DIR/minnowvpn-service"
-    elif [ -f "$PROJECT_ROOT/target/release/minnowvpn" ]; then
-        binary_path="$PROJECT_ROOT/target/release/minnowvpn"
+    elif [ -f "$PROJECT_ROOT/minnowvpn-service/target/release/minnowvpn" ]; then
+        binary_path="$PROJECT_ROOT/minnowvpn-service/target/release/minnowvpn"
     fi
 
     if [ -z "$binary_path" ]; then

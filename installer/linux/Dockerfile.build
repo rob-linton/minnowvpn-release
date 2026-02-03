@@ -52,8 +52,8 @@ RUN flutter doctor -v
 WORKDIR /build
 
 # Copy only what's needed for the build
-COPY Cargo.toml Cargo.lock ./
-COPY src ./src
+COPY minnowvpn-service/Cargo.toml minnowvpn-service/Cargo.lock ./
+COPY minnowvpn-service/src ./src
 COPY minnowvpn_client ./minnowvpn_client
 COPY installer/linux ./installer/linux
 

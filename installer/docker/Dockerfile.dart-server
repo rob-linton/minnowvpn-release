@@ -12,13 +12,13 @@ FROM --platform=$BUILDPLATFORM dart:stable AS build
 WORKDIR /app
 
 # Copy pubspec files first for better layer caching
-COPY minnowvpn-server/pubspec.* ./
+COPY minnowvpn_server/pubspec.* ./
 
 # Get dependencies (initial fetch for layer caching)
 RUN dart pub get
 
 # Copy the rest of the source code
-COPY minnowvpn-server/ ./
+COPY minnowvpn_server/ ./
 
 # Re-run pub get to ensure dependencies are properly resolved
 RUN dart pub get --offline || dart pub get

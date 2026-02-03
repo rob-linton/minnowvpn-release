@@ -252,7 +252,7 @@ clean_build() {
 build_rust_binary() {
     log_step "Building Rust daemon for $TARGET_ARCH..."
 
-    cd "$PROJECT_ROOT"
+    cd "$PROJECT_ROOT/minnowvpn-service"
 
     local rust_target=""
     case "$TARGET_ARCH" in
@@ -275,7 +275,7 @@ build_rust_binary() {
     if [ "$TARGET_ARCH" = "$native_arch" ]; then
         log_info "Building native binary..."
         cargo build --release
-        cp "$PROJECT_ROOT/target/release/minnowvpn" "$BUILD_DIR/minnowvpn-service"
+        cp "$PROJECT_ROOT/minnowvpn-service/target/release/minnowvpn" "$BUILD_DIR/minnowvpn-service"
     else
         log_info "Cross-compiling for $rust_target..."
 
@@ -285,7 +285,7 @@ build_rust_binary() {
         fi
 
         cargo build --release --target "$rust_target"
-        cp "$PROJECT_ROOT/target/$rust_target/release/minnowvpn" "$BUILD_DIR/minnowvpn-service"
+        cp "$PROJECT_ROOT/minnowvpn-service/target/$rust_target/release/minnowvpn" "$BUILD_DIR/minnowvpn-service"
     fi
 
     file "$BUILD_DIR/minnowvpn-service"
