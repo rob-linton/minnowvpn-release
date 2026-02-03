@@ -2,7 +2,7 @@ name: minnowvpn_client
 description: "MinnowVPN Desktop Client"
 publish_to: 'none'
 
-version: 1.0.1+10001
+version: 1.1.0+10100
 
 environment:
   sdk: ^3.10.7

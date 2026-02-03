@@ -21,7 +21,7 @@
 ; General Configuration
 
 !define PRODUCT_NAME "MinnowVPN"
-!define PRODUCT_VERSION "1.0.1"
+!define PRODUCT_VERSION "1.1.0"
 !define PRODUCT_PUBLISHER "MinnowVPN"
 !define PRODUCT_WEB_SITE "https://minnowvpn.example.com"
 !define SERVICE_NAME "MinnowVPN"
