@@ -66,9 +66,9 @@ RUN chmod +x /usr/local/bin/minnowvpn
 # TCP 51821 - REST API for server mode
 EXPOSE 51820/udp 51821/tcp
 
-# Health check (REST API)
+# Health check (REST API - uses unauthenticated /health endpoint)
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -sf http://127.0.0.1:51821/api/v1/status || exit 1
+    CMD curl -sf http://127.0.0.1:51821/api/v1/health || exit 1
 
 # Labels for Watchtower
 LABEL com.centurylinklabs.watchtower.enable="true"
