@@ -1,10 +1,18 @@
 # MinnowVPN
 
-A WireGuard-compatible VPN solution with enterprise management capabilities.
+**Small. Fast. Lean.** A modern WireGuard VPN with enterprise management.
+
+## Why MinnowVPN?
+
+| | |
+|---|---|
+| 🐟 **Small** | Lightweight Rust daemon (~11K lines). No bloat, no unnecessary dependencies. Single binary deployment. |
+| ⚡ **Fast** | Native performance with sub-second handshakes. Efficient ChaCha20-Poly1305 encryption. Minimal memory footprint. |
+| 🎯 **Lean** | Does one thing well: secure VPN connectivity. Clean architecture, focused codebase, easy to audit. |
 
 ## Overview
 
-MinnowVPN is a complete VPN management platform consisting of:
+Like its namesake, MinnowVPN is deliberately small and nimble. It's a complete VPN management platform consisting of:
 
 - **Rust VPN Client/Server** - WireGuard-compatible implementation with daemon mode for UI control
 - **Dart REST API Server** - Centralized client management, config generation, and device enrollment
