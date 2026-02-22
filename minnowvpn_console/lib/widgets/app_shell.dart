@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
+import '../providers/features_provider.dart';
 
 class AppShell extends ConsumerWidget {
   final Widget child;
@@ -12,14 +13,47 @@ class AppShell extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final currentPath = GoRouterState.of(context).matchedLocation;
+    final featuresAsync = ref.watch(featuresProvider);
+
+    // Default to showing all features while loading
+    final showUsers = featuresAsync.whenOrNull(data: (f) => f.userAuthEnabled) ?? false;
+
+    final destinations = <NavigationRailDestination>[
+      const NavigationRailDestination(
+        icon: Icon(Icons.dashboard_outlined),
+        selectedIcon: Icon(Icons.dashboard),
+        label: Text('Dashboard'),
+      ),
+      const NavigationRailDestination(
+        icon: Icon(Icons.devices_outlined),
+        selectedIcon: Icon(Icons.devices),
+        label: Text('Clients'),
+      ),
+      if (showUsers)
+        const NavigationRailDestination(
+          icon: Icon(Icons.people_outlined),
+          selectedIcon: Icon(Icons.people),
+          label: Text('Users'),
+        ),
+      const NavigationRailDestination(
+        icon: Icon(Icons.list_alt_outlined),
+        selectedIcon: Icon(Icons.list_alt),
+        label: Text('Logs'),
+      ),
+      const NavigationRailDestination(
+        icon: Icon(Icons.settings_outlined),
+        selectedIcon: Icon(Icons.settings),
+        label: Text('Settings'),
+      ),
+    ];
 
     return Scaffold(
       body: Row(
         children: [
           // Navigation rail
           NavigationRail(
-            selectedIndex: _getSelectedIndex(currentPath),
-            onDestinationSelected: (index) => _onDestinationSelected(context, index),
+            selectedIndex: _getSelectedIndex(currentPath, showUsers),
+            onDestinationSelected: (index) => _onDestinationSelected(context, index, showUsers),
             labelType: NavigationRailLabelType.all,
             leading: Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -61,33 +95,7 @@ class AppShell extends ConsumerWidget {
                 ],
               ),
             ),
-            destinations: const [
-              NavigationRailDestination(
-                icon: Icon(Icons.dashboard_outlined),
-                selectedIcon: Icon(Icons.dashboard),
-                label: Text('Dashboard'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.devices_outlined),
-                selectedIcon: Icon(Icons.devices),
-                label: Text('Clients'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.people_outlined),
-                selectedIcon: Icon(Icons.people),
-                label: Text('Users'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.list_alt_outlined),
-                selectedIcon: Icon(Icons.list_alt),
-                label: Text('Logs'),
-              ),
-              NavigationRailDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: Text('Settings'),
-              ),
-            ],
+            destinations: destinations,
           ),
           const VerticalDivider(thickness: 1, width: 1),
           // Main content
@@ -97,32 +105,56 @@ class AppShell extends ConsumerWidget {
     );
   }
 
-  int _getSelectedIndex(String path) {
+  int _getSelectedIndex(String path, bool showUsers) {
     if (path.startsWith('/dashboard')) return 0;
     if (path.startsWith('/clients')) return 1;
-    if (path.startsWith('/users')) return 2;
-    if (path.startsWith('/logs')) return 3;
-    if (path.startsWith('/settings')) return 4;
+    if (showUsers) {
+      if (path.startsWith('/users')) return 2;
+      if (path.startsWith('/logs')) return 3;
+      if (path.startsWith('/settings')) return 4;
+    } else {
+      // When users is hidden, logs and settings shift up
+      if (path.startsWith('/logs')) return 2;
+      if (path.startsWith('/settings')) return 3;
+    }
     return 0;
   }
 
-  void _onDestinationSelected(BuildContext context, int index) {
-    switch (index) {
-      case 0:
-        context.go('/dashboard');
-        break;
-      case 1:
-        context.go('/clients');
-        break;
-      case 2:
-        context.go('/users');
-        break;
-      case 3:
-        context.go('/logs');
-        break;
-      case 4:
-        context.go('/settings');
-        break;
+  void _onDestinationSelected(BuildContext context, int index, bool showUsers) {
+    if (showUsers) {
+      switch (index) {
+        case 0:
+          context.go('/dashboard');
+          break;
+        case 1:
+          context.go('/clients');
+          break;
+        case 2:
+          context.go('/users');
+          break;
+        case 3:
+          context.go('/logs');
+          break;
+        case 4:
+          context.go('/settings');
+          break;
+      }
+    } else {
+      // When users is hidden, indices shift
+      switch (index) {
+        case 0:
+          context.go('/dashboard');
+          break;
+        case 1:
+          context.go('/clients');
+          break;
+        case 2:
+          context.go('/logs');
+          break;
+        case 3:
+          context.go('/settings');
+          break;
+      }
     }
   }
 }

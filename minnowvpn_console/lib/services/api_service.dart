@@ -114,6 +114,22 @@ class ApiService {
   }
 
   // ═══════════════════════════════════════════════════════════════════
+  // FEATURES
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Get server feature flags (no auth required)
+  Future<Map<String, bool>> getFeatures() async {
+    try {
+      final response = await _dio.get('/features');
+      final features = response.data['features'] as Map<String, dynamic>? ?? {};
+      return features.map((key, value) => MapEntry(key, value == true));
+    } catch (e) {
+      // Return empty map if features endpoint is unavailable
+      return {};
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
   // CLIENTS
   // ═══════════════════════════════════════════════════════════════════
 

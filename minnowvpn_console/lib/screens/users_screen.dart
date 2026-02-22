@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:data_table_2/data_table_2.dart';
 
 import '../config/theme.dart';
+import '../providers/features_provider.dart';
 import '../providers/users_provider.dart';
 
 class UsersScreen extends ConsumerStatefulWidget {
@@ -29,6 +30,34 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final featuresAsync = ref.watch(featuresProvider);
+    final userAuthEnabled = featuresAsync.whenOrNull(data: (f) => f.userAuthEnabled) ?? false;
+
+    // Show message if user auth feature is disabled
+    if (!featuresAsync.isLoading && !userAuthEnabled) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Users')),
+        body: Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.people_outline, size: 64, color: Colors.grey[600]),
+              const SizedBox(height: 16),
+              Text(
+                'User Management Unavailable',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Enable ENABLE_USER_AUTH on the server to manage VPN users.',
+                style: TextStyle(color: Colors.grey[600]),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     final usersAsync = ref.watch(usersProvider);
 
     return Scaffold(
