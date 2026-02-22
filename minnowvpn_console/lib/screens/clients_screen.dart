@@ -71,7 +71,7 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                 SizedBox(
                   width: 200,
                   child: DropdownButtonFormField<String>(
-                    value: _statusFilter,
+                    initialValue: _statusFilter,
                     decoration: const InputDecoration(
                       labelText: 'Status',
                     ),
@@ -619,7 +619,7 @@ class _StatusWithAlertIndicator extends ConsumerWidget {
         ),
         alertsAsync.when(
           loading: () => const SizedBox.shrink(),
-          error: (_, __) => const SizedBox.shrink(),
+          error: (_, _) => const SizedBox.shrink(),
           data: (alerts) {
             if (!alerts.hasAlerts) return const SizedBox.shrink();
             return Padding(

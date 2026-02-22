@@ -62,7 +62,7 @@ class AppTheme {
           headingRowColor: WidgetStateProperty.all(_darkCard),
           dataRowColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.hovered)) {
-              return _darkCard.withOpacity(0.5);
+              return _darkCard.withValues(alpha: 0.5);
             }
             return Colors.transparent;
           }),

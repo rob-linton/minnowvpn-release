@@ -16,6 +16,7 @@ import 'api/routes/log_routes.dart';
 import 'api/routes/settings_routes.dart';
 import 'api/routes/sso_routes.dart';
 import 'api/routes/update_routes.dart';
+import 'api/routes/admin_user_routes.dart';
 import 'api/routes/user_auth_routes.dart';
 import 'api/routes/user_devices_routes.dart';
 import 'api/routes/health_routes.dart';
@@ -243,6 +244,24 @@ class MinnowVpnServer {
         Pipeline()
             .addMiddleware(authMiddleware.requireUser())
             .addHandler(userDevicesRoutes.router.call),
+      );
+
+      // Admin user management routes (admin auth required)
+      final adminUserRoutes = AdminUserRoutes(
+        userRepo: userRepo,
+        sessionRepo: userSessionRepo,
+        clientRepo: clientRepo,
+        logRepo: logRepo,
+        userAuthService: userAuthService,
+        redis: _redis,
+        emailQueueService: _emailQueueService,
+        serverDomain: config.serverDomain,
+      );
+      router.mount(
+        '/api/v1/admin/users',
+        Pipeline()
+            .addMiddleware(authMiddleware.requireAdmin())
+            .addHandler(adminUserRoutes.router.call),
       );
     }
 

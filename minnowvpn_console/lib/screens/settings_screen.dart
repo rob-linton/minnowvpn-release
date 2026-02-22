@@ -577,6 +577,7 @@ class _AdminUsersSectionState extends ConsumerState<_AdminUsersSection> {
     final passwordController = TextEditingController();
     String role = 'admin';
     final formKey = GlobalKey<FormState>();
+    final messenger = ScaffoldMessenger.of(context);
 
     showDialog(
       context: context,
@@ -623,7 +624,7 @@ class _AdminUsersSectionState extends ConsumerState<_AdminUsersSection> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     decoration: const InputDecoration(labelText: 'Role'),
-                    value: role,
+                    initialValue: role,
                     items: const [
                       DropdownMenuItem(value: 'admin', child: Text('Admin')),
                       DropdownMenuItem(value: 'super_admin', child: Text('Super Admin')),
@@ -654,13 +655,13 @@ class _AdminUsersSectionState extends ConsumerState<_AdminUsersSection> {
                   );
                   await _loadAdmins();
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       const SnackBar(content: Text('Admin user created')),
                     );
                   }
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(content: Text('Failed to create admin: $e')),
                     );
                   }
@@ -876,9 +877,10 @@ class _SSOConfigSectionState extends ConsumerState<_SSOConfigSection> {
   }
 
   void _confirmDelete(BuildContext context, SSOConfig config) {
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Delete SSO Provider'),
         content: Text(
           'Are you sure you want to delete ${_getProviderDisplayName(config.providerId)}? '
@@ -886,24 +888,24 @@ class _SSOConfigSectionState extends ConsumerState<_SSOConfigSection> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () async {
-              Navigator.of(context).pop();
+              Navigator.of(dialogContext).pop();
               try {
                 final api = ref.read(apiServiceProvider);
                 await api.deleteSSOConfig(config.providerId);
                 await _loadConfigs();
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(content: Text('SSO provider deleted')),
                   );
                 }
               } catch (e) {
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     SnackBar(content: Text('Failed to delete: $e')),
                   );
                 }
@@ -934,11 +936,12 @@ class _SSOConfigSectionState extends ConsumerState<_SSOConfigSection> {
     final domainController = TextEditingController(text: existingConfig?.domain);
     bool enabled = existingConfig?.enabled ?? true;
     final formKey = GlobalKey<FormState>();
+    final messenger = ScaffoldMessenger.of(context);
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           title: Text(isEdit ? 'Edit SSO Provider' : 'Add SSO Provider'),
           content: SizedBox(
             width: 500,
@@ -951,7 +954,7 @@ class _SSOConfigSectionState extends ConsumerState<_SSOConfigSection> {
                   children: [
                     if (!isEdit) ...[
                       DropdownButtonFormField<String>(
-                        value: selectedProvider,
+                        initialValue: selectedProvider,
                         decoration: const InputDecoration(labelText: 'Provider'),
                         items: const [
                           DropdownMenuItem(value: 'azure', child: Text('Microsoft Entra ID (Azure AD)')),
@@ -1051,14 +1054,14 @@ class _SSOConfigSectionState extends ConsumerState<_SSOConfigSection> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('Cancel'),
             ),
             FilledButton(
               onPressed: () async {
                 if (!formKey.currentState!.validate()) return;
 
-                Navigator.of(context).pop();
+                Navigator.of(dialogContext).pop();
 
                 try {
                   final api = ref.read(apiServiceProvider);
@@ -1074,13 +1077,13 @@ class _SSOConfigSectionState extends ConsumerState<_SSOConfigSection> {
                   ));
                   await _loadConfigs();
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(content: Text('SSO provider ${isEdit ? 'updated' : 'added'}')),
                     );
                   }
                 } catch (e) {
                   if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(content: Text('Failed to save: $e')),
                     );
                   }
@@ -1301,48 +1304,44 @@ class _EmailSettingsSectionState extends ConsumerState<_EmailSettingsSection> {
             style: Theme.of(context).textTheme.titleSmall,
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: RadioListTile<String>(
-                  title: const Text('STARTTLS'),
-                  subtitle: const Text('Recommended'),
-                  value: 'starttls',
-                  groupValue: _useSsl ? 'ssl' : (_useStarttls ? 'starttls' : 'none'),
-                  onChanged: _enabled ? (value) => setState(() {
-                    _useSsl = false;
-                    _useStarttls = true;
-                    _hasChanges = true;
-                  }) : null,
+          IgnorePointer(
+            ignoring: !_enabled,
+            child: Opacity(
+              opacity: _enabled ? 1.0 : 0.5,
+              child: RadioGroup<String>(
+                groupValue: _useSsl ? 'ssl' : (_useStarttls ? 'starttls' : 'none'),
+                onChanged: (value) => setState(() {
+                  _useSsl = value == 'ssl';
+                  _useStarttls = value == 'starttls';
+                  _hasChanges = true;
+                }),
+                child: Row(
+              children: [
+                Expanded(
+                  child: RadioListTile<String>(
+                    title: const Text('STARTTLS'),
+                    subtitle: const Text('Recommended'),
+                    value: 'starttls',
+                  ),
                 ),
-              ),
-              Expanded(
-                child: RadioListTile<String>(
-                  title: const Text('SSL/TLS'),
-                  subtitle: const Text('Port 465'),
-                  value: 'ssl',
-                  groupValue: _useSsl ? 'ssl' : (_useStarttls ? 'starttls' : 'none'),
-                  onChanged: _enabled ? (value) => setState(() {
-                    _useSsl = true;
-                    _useStarttls = false;
-                    _hasChanges = true;
-                  }) : null,
+                Expanded(
+                  child: RadioListTile<String>(
+                    title: const Text('SSL/TLS'),
+                    subtitle: const Text('Port 465'),
+                    value: 'ssl',
+                  ),
                 ),
-              ),
-              Expanded(
-                child: RadioListTile<String>(
-                  title: const Text('None'),
-                  subtitle: const Text('Not recommended'),
-                  value: 'none',
-                  groupValue: _useSsl ? 'ssl' : (_useStarttls ? 'starttls' : 'none'),
-                  onChanged: _enabled ? (value) => setState(() {
-                    _useSsl = false;
-                    _useStarttls = false;
-                    _hasChanges = true;
-                  }) : null,
+                Expanded(
+                  child: RadioListTile<String>(
+                    title: const Text('None'),
+                    subtitle: const Text('Not recommended'),
+                    value: 'none',
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ),
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -1759,7 +1758,7 @@ class _ApiKeysSectionState extends ConsumerState<_ApiKeysSection> {
                   const SizedBox(height: 16),
                   DropdownButtonFormField<String>(
                     decoration: const InputDecoration(labelText: 'Permissions'),
-                    value: permissions,
+                    initialValue: permissions,
                     items: const [
                       DropdownMenuItem(value: 'read', child: Text('Read Only')),
                       DropdownMenuItem(value: 'write', child: Text('Read/Write')),

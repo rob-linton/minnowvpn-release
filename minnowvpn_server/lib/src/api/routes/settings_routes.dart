@@ -80,7 +80,7 @@ class SettingsRoutes {
         }),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to list API keys: $e'}),
         headers: {'content-type': 'application/json'},
@@ -138,7 +138,7 @@ class SettingsRoutes {
         }),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to create API key: $e'}),
         headers: {'content-type': 'application/json'},
@@ -175,7 +175,7 @@ class SettingsRoutes {
       );
 
       return Response(204);
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to revoke API key: $e'}),
         headers: {'content-type': 'application/json'},
@@ -206,7 +206,7 @@ class SettingsRoutes {
         }),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to list admins: $e'}),
         headers: {'content-type': 'application/json'},
@@ -279,7 +279,7 @@ class SettingsRoutes {
         }),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to create admin: $e'}),
         headers: {'content-type': 'application/json'},
@@ -323,7 +323,7 @@ class SettingsRoutes {
       );
 
       return Response(204);
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to delete admin: $e'}),
         headers: {'content-type': 'application/json'},
@@ -482,7 +482,7 @@ class SettingsRoutes {
         jsonEncode(settings.toJson()),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to get email settings: $e'}),
         headers: {'content-type': 'application/json'},
@@ -538,7 +538,7 @@ class SettingsRoutes {
         jsonEncode(settings.toJson()),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to update email settings: $e'}),
         headers: {'content-type': 'application/json'},
@@ -607,7 +607,7 @@ class SettingsRoutes {
               'message': 'Email service is not configured',
             }),
             headers: {'content-type': 'application/json'});
-      } catch (e, stackTrace) {
+      } catch (e) {
         await emailSettingsRepo.updateTestResult(false);
 
         // Audit log
@@ -630,7 +630,7 @@ class SettingsRoutes {
             }),
             headers: {'content-type': 'application/json'});
       }
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to test email settings: $e'}),
         headers: {'content-type': 'application/json'},
@@ -647,7 +647,7 @@ class SettingsRoutes {
         jsonEncode(stats),
         headers: {'content-type': 'application/json'},
       );
-    } catch (e, stackTrace) {
+    } catch (e) {
       return Response.internalServerError(
         body: jsonEncode({'error': 'Failed to get queue stats: $e'}),
         headers: {'content-type': 'application/json'},

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/client.dart';
 import '../models/logs.dart';
+import '../models/user.dart';
 import '../providers/settings_provider.dart';
 
 final apiServiceProvider = Provider<ApiService>((ref) {
@@ -215,6 +216,82 @@ class ApiService {
   /// Revoke the enrollment code for a client
   Future<void> revokeEnrollmentCode(String clientId) async {
     await _dio.delete('/clients/$clientId/enrollment-code');
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // USERS (VPN Users - managed by admin)
+  // ═══════════════════════════════════════════════════════════════════
+
+  Future<List<User>> getUsers({String? search, String? status, bool? locked}) async {
+    final response = await _dio.get('/admin/users', queryParameters: {
+      'page': 1,
+      'limit': 100,
+      if (status != null) 'status': status,
+      if (search != null && search.isNotEmpty) 'search': search,
+      if (locked == true) 'locked': 'true',
+    });
+    final items = response.data['users'] as List? ?? [];
+    return items.map((json) => User.fromJson(json)).toList();
+  }
+
+  Future<User> getUser(String id) async {
+    final response = await _dio.get('/admin/users/$id');
+    return User.fromJson(response.data);
+  }
+
+  Future<List<Client>> getUserDevices(String userId) async {
+    final response = await _dio.get('/admin/users/$userId/devices');
+    final items = response.data['clients'] as List? ?? [];
+    return items.map((json) => Client.fromJson(json)).toList();
+  }
+
+  Future<User> createUser({
+    required String email,
+    String? name,
+    int deviceLimit = 5,
+    DateTime? expiresAt,
+    bool sendInvite = false,
+  }) async {
+    final response = await _dio.post('/admin/users', data: {
+      'email': email,
+      if (name != null) 'name': name,
+      'device_limit': deviceLimit,
+      if (expiresAt != null) 'expires_at': expiresAt.toIso8601String(),
+      'send_invite': sendInvite,
+    });
+    return User.fromJson(response.data);
+  }
+
+  Future<User> updateUser(String id, {String? name, int? deviceLimit}) async {
+    final response = await _dio.put('/admin/users/$id', data: {
+      if (name != null) 'name': name,
+      if (deviceLimit != null) 'device_limit': deviceLimit,
+    });
+    return User.fromJson(response.data);
+  }
+
+  Future<User> enableUser(String id) async {
+    final response = await _dio.post('/admin/users/$id/enable');
+    return User.fromJson(response.data);
+  }
+
+  Future<User> disableUser(String id) async {
+    final response = await _dio.post('/admin/users/$id/disable');
+    return User.fromJson(response.data);
+  }
+
+  Future<User> unlockUser(String id) async {
+    final response = await _dio.post('/admin/users/$id/unlock');
+    return User.fromJson(response.data);
+  }
+
+  Future<Map<String, dynamic>> logoutAllUserSessions(String id) async {
+    final response = await _dio.post('/admin/users/$id/logout-all');
+    return response.data;
+  }
+
+  Future<void> deleteUser(String id) async {
+    await _dio.delete('/admin/users/$id');
   }
 
   // ═══════════════════════════════════════════════════════════════════

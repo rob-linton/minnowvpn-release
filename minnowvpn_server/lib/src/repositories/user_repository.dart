@@ -278,6 +278,7 @@ class UserRepository {
     int limit = 50,
     String? status,
     String? search,
+    bool? locked,
   }) async {
     final offset = (page - 1) * limit;
 
@@ -294,6 +295,11 @@ class UserRepository {
       whereParams['search'] = '%$search%';
     }
 
+    // Filter by locked state (derived from locked_until timestamp)
+    if (locked == true) {
+      whereClauses.add('locked_until > NOW()');
+    }
+
     final whereClause =
         whereClauses.isEmpty ? '' : 'WHERE ${whereClauses.join(' AND ')}';
 
@@ -304,7 +310,7 @@ class UserRepository {
     );
     final total = countResult.first[0] as int;
 
-    // Get page of users
+    // Get page of users with device count
     final queryParams = <String, dynamic>{
       ...whereParams,
       'limit': limit,
@@ -312,16 +318,27 @@ class UserRepository {
     };
 
     final result = await db.execute('''
-      SELECT * FROM users
+      SELECT u.*,
+             (SELECT COUNT(*) FROM clients WHERE user_id = u.id) as device_count
+      FROM users u
       $whereClause
-      ORDER BY created_at DESC
+      ORDER BY u.created_at DESC
       LIMIT @limit OFFSET @offset
     ''', queryParams);
 
-    final users = result.map((row) => User.fromRow(row.toColumnMap())).toList();
+    // Build response with device_count included
+    final users = result.map((row) {
+      final columnMap = row.toColumnMap();
+      final deviceCount = columnMap['device_count'] as int;
+      final user = User.fromRow(columnMap);
+      return {
+        ...user.toAdminJson(),
+        'device_count': deviceCount,
+      };
+    }).toList();
 
     return {
-      'users': users.map((u) => u.toAdminJson()).toList(),
+      'users': users,
       'pagination': {
         'page': page,
         'limit': limit,

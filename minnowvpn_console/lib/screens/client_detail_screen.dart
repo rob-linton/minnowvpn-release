@@ -675,7 +675,7 @@ class _EnrollmentCodeCardState extends ConsumerState<_EnrollmentCodeCard> {
                 const Spacer(),
                 enrollmentAsync.when(
                   loading: () => const SizedBox.shrink(),
-                  error: (_, __) => const SizedBox.shrink(),
+                  error: (_, _) => const SizedBox.shrink(),
                   data: (code) => code != null
                       ? TextButton.icon(
                           onPressed: () => _regenerateCode(context),
@@ -988,7 +988,7 @@ class _EnrollmentCodeCardState extends ConsumerState<_EnrollmentCodeCard> {
       ),
     );
 
-    if (confirmed == true) {
+    if (confirmed == true && context.mounted) {
       _generateCode(context);
     }
   }
@@ -1091,7 +1091,7 @@ Need help? Contact your IT administrator.
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true || !context.mounted) return;
 
     await _sendEnrollmentEmailSilent(context);
   }

@@ -73,6 +73,11 @@ class AppShell extends ConsumerWidget {
                 label: Text('Clients'),
               ),
               NavigationRailDestination(
+                icon: Icon(Icons.people_outlined),
+                selectedIcon: Icon(Icons.people),
+                label: Text('Users'),
+              ),
+              NavigationRailDestination(
                 icon: Icon(Icons.list_alt_outlined),
                 selectedIcon: Icon(Icons.list_alt),
                 label: Text('Logs'),
@@ -95,8 +100,9 @@ class AppShell extends ConsumerWidget {
   int _getSelectedIndex(String path) {
     if (path.startsWith('/dashboard')) return 0;
     if (path.startsWith('/clients')) return 1;
-    if (path.startsWith('/logs')) return 2;
-    if (path.startsWith('/settings')) return 3;
+    if (path.startsWith('/users')) return 2;
+    if (path.startsWith('/logs')) return 3;
+    if (path.startsWith('/settings')) return 4;
     return 0;
   }
 
@@ -109,9 +115,12 @@ class AppShell extends ConsumerWidget {
         context.go('/clients');
         break;
       case 2:
-        context.go('/logs');
+        context.go('/users');
         break;
       case 3:
+        context.go('/logs');
+        break;
+      case 4:
         context.go('/settings');
         break;
     }

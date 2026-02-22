@@ -8,6 +8,8 @@ import '../screens/login_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/clients_screen.dart';
 import '../screens/client_detail_screen.dart';
+import '../screens/users_screen.dart';
+import '../screens/user_detail_screen.dart';
 import '../screens/logs_screen.dart';
 import '../screens/settings_screen.dart';
 import '../widgets/app_shell.dart';
@@ -91,6 +93,17 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) {
               final id = state.pathParameters['id']!;
               return ClientDetailScreen(clientId: id);
+            },
+          ),
+          GoRoute(
+            path: '/users',
+            builder: (context, state) => const UsersScreen(),
+          ),
+          GoRoute(
+            path: '/users/:id',
+            builder: (context, state) {
+              final id = state.pathParameters['id']!;
+              return UserDetailScreen(userId: id);
             },
           ),
           GoRoute(
