@@ -49,7 +49,7 @@ class _UsersScreenState extends ConsumerState<UsersScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Enable ENABLE_USER_AUTH on the server to manage VPN users.',
+                'Enable User Authentication in Settings → Feature Flags to manage VPN users.',
                 style: TextStyle(color: Colors.grey[600]),
               ),
             ],

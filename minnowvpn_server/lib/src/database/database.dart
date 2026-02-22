@@ -570,4 +570,19 @@ const _migrations = <_Migration>[
     CREATE INDEX IF NOT EXISTS idx_scim_sync_created ON scim_sync_log(created_at);
     CREATE INDEX IF NOT EXISTS idx_scim_sync_user ON scim_sync_log(user_id);
   '''),
+
+  _Migration('013_feature_flags', '''
+    -- Feature flags (singleton row, like server_config)
+    CREATE TABLE IF NOT EXISTS feature_flags (
+      id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      user_auth_enabled BOOLEAN DEFAULT false,
+      key_expiry_enabled BOOLEAN DEFAULT false,
+      device_approval_enabled BOOLEAN DEFAULT false,
+      magic_dns_enabled BOOLEAN DEFAULT false,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    -- Insert default row
+    INSERT INTO feature_flags (id) VALUES (1) ON CONFLICT DO NOTHING;
+  '''),
 ];

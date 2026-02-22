@@ -129,6 +129,20 @@ class ApiService {
     }
   }
 
+  /// Update feature flags (admin auth required)
+  Future<Map<String, bool>> updateFeatures(Map<String, bool> flags) async {
+    final response = await _dio.put('/admin/features', data: flags);
+    final features = response.data['features'] as Map<String, dynamic>? ?? {};
+    return features.map((key, value) => MapEntry(key, value == true));
+  }
+
+  /// Update a single feature flag (admin auth required)
+  Future<Map<String, bool>> setFeatureFlag(String flag, bool enabled) async {
+    final response = await _dio.put('/admin/features/$flag', data: {'enabled': enabled});
+    final features = response.data['features'] as Map<String, dynamic>? ?? {};
+    return features.map((key, value) => MapEntry(key, value == true));
+  }
+
   // ═══════════════════════════════════════════════════════════════════
   // CLIENTS
   // ═══════════════════════════════════════════════════════════════════

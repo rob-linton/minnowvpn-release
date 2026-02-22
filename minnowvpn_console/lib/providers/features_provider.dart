@@ -3,12 +3,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/api_service.dart';
 
 /// Provider for server feature flags
-/// Caches the result to avoid repeated API calls
-final featuresProvider = FutureProvider<ServerFeatures>((ref) async {
-  final api = ref.read(apiServiceProvider);
-  final features = await api.getFeatures();
-  return ServerFeatures.fromMap(features);
+/// Uses StateNotifier to support updating flags from Settings UI
+final featuresProvider = StateNotifierProvider<FeaturesNotifier, AsyncValue<ServerFeatures>>((ref) {
+  return FeaturesNotifier(ref);
 });
+
+class FeaturesNotifier extends StateNotifier<AsyncValue<ServerFeatures>> {
+  final Ref _ref;
+
+  FeaturesNotifier(this._ref) : super(const AsyncValue.loading()) {
+    _loadFeatures();
+  }
+
+  Future<void> _loadFeatures() async {
+    state = const AsyncValue.loading();
+    try {
+      final api = _ref.read(apiServiceProvider);
+      final features = await api.getFeatures();
+      state = AsyncValue.data(ServerFeatures.fromMap(features));
+    } catch (e, st) {
+      state = AsyncValue.error(e, st);
+    }
+  }
+
+  Future<void> refresh() => _loadFeatures();
+
+  Future<void> setFlag(String flag, bool enabled) async {
+    final api = _ref.read(apiServiceProvider);
+    final features = await api.setFeatureFlag(flag, enabled);
+    state = AsyncValue.data(ServerFeatures.fromMap(features));
+  }
+
+  Future<void> updateAll(Map<String, bool> flags) async {
+    final api = _ref.read(apiServiceProvider);
+    final features = await api.updateFeatures(flags);
+    state = AsyncValue.data(ServerFeatures.fromMap(features));
+  }
+}
 
 /// Server feature flags
 class ServerFeatures {
@@ -31,5 +62,14 @@ class ServerFeatures {
       deviceApprovalEnabled: map['device_approval_enabled'] ?? false,
       magicDnsEnabled: map['magic_dns_enabled'] ?? false,
     );
+  }
+
+  Map<String, bool> toMap() {
+    return {
+      'user_auth_enabled': userAuthEnabled,
+      'key_expiry_enabled': keyExpiryEnabled,
+      'device_approval_enabled': deviceApprovalEnabled,
+      'magic_dns_enabled': magicDnsEnabled,
+    };
   }
 }

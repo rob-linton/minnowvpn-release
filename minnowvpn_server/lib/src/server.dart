@@ -42,6 +42,7 @@ import 'repositories/log_repository.dart';
 import 'repositories/server_config_repository.dart';
 import 'repositories/user_repository.dart';
 import 'repositories/user_session_repository.dart';
+import 'repositories/feature_flags_repository.dart';
 import 'services/cleanup_service.dart';
 
 class MinnowVpnServer {
@@ -143,6 +144,9 @@ class MinnowVpnServer {
     );
     _log.info('WebSocket routes initialized');
 
+    // Initialize feature flags repository
+    final featureFlagsRepo = FeatureFlagsRepository(_database!);
+
     // Initialize user repositories and services (for user auth feature)
     final userRepo = UserRepository(_database!);
     final userSessionRepo = UserSessionRepository(_database!);
@@ -186,8 +190,11 @@ class MinnowVpnServer {
     final metricsRoutes = MetricsRoutes(database: _database, redis: _redis);
     router.mount('/metrics', metricsRoutes.router.call);
 
-    // Feature flags (no auth) - for clients to check enabled features
-    final featuresRoutes = FeaturesRoutes(config);
+    // Feature flags (no auth for read, admin auth for write)
+    final featuresRoutes = FeaturesRoutes(
+      featureFlagsRepo: featureFlagsRepo,
+      logRepo: logRepo,
+    );
     router.mount('/api/v1/features', featuresRoutes.router.call);
 
     // Auth routes (no auth for login)
@@ -219,8 +226,17 @@ class MinnowVpnServer {
           .addHandler(ssoRoutes.adminRouter.call),
     );
 
-    // User authentication routes (conditionally enabled)
-    if (config.enableUserAuth) {
+    // Feature flags - admin endpoints (enable/disable features)
+    router.mount(
+      '/api/v1/admin/features',
+      Pipeline()
+          .addMiddleware(authMiddleware.requireAdmin())
+          .addHandler(featuresRoutes.adminRouter.call),
+    );
+
+    // User authentication routes (conditionally enabled based on feature flag)
+    final featureFlags = await featureFlagsRepo.get();
+    if (featureFlags.userAuthEnabled) {
       _log.info('User authentication feature enabled');
 
       // User auth routes (no auth for login/register)

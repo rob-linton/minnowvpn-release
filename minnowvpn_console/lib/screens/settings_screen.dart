@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/theme.dart';
+import '../providers/features_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/api_service.dart';
 import '../version.dart';
@@ -28,6 +29,15 @@ class SettingsScreen extends ConsumerWidget {
               title: 'Server Configuration',
               icon: Icons.dns,
               child: _ServerConfigSection(),
+            ),
+            const SizedBox(height: 24),
+
+            // Feature Flags
+            _buildSection(
+              context,
+              title: 'Feature Flags',
+              icon: Icons.toggle_on,
+              child: _FeatureFlagsSection(),
             ),
             const SizedBox(height: 24),
 
@@ -420,6 +430,135 @@ class _ServerConfigSectionState extends ConsumerState<_ServerConfigSection> {
         );
       }
     }
+  }
+}
+
+class _FeatureFlagsSection extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final featuresAsync = ref.watch(featuresProvider);
+
+    return featuresAsync.when(
+      loading: () => const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(),
+        ),
+      ),
+      error: (error, _) => Column(
+        children: [
+          Text('Failed to load feature flags: $error'),
+          const SizedBox(height: 16),
+          OutlinedButton(
+            onPressed: () => ref.read(featuresProvider.notifier).refresh(),
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+      data: (features) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Enable or disable optional features.',
+            style: TextStyle(color: Colors.grey[600]),
+          ),
+          const SizedBox(height: 16),
+          _FeatureFlagTile(
+            title: 'User Authentication',
+            subtitle: 'Allow users to authenticate with username/password or SSO. '
+                'Enables the Users management section. Server restart required.',
+            icon: Icons.person,
+            value: features.userAuthEnabled,
+            flagKey: 'user_auth_enabled',
+          ),
+          const Divider(height: 1),
+          _FeatureFlagTile(
+            title: 'Key Expiry',
+            subtitle: 'Automatically expire device keys after a configurable period.',
+            icon: Icons.timer,
+            value: features.keyExpiryEnabled,
+            flagKey: 'key_expiry_enabled',
+          ),
+          const Divider(height: 1),
+          _FeatureFlagTile(
+            title: 'Device Approval',
+            subtitle: 'Require admin approval before new devices can connect.',
+            icon: Icons.verified_user,
+            value: features.deviceApprovalEnabled,
+            flagKey: 'device_approval_enabled',
+          ),
+          const Divider(height: 1),
+          _FeatureFlagTile(
+            title: 'Magic DNS',
+            subtitle: 'Enable automatic DNS configuration for connected devices.',
+            icon: Icons.dns,
+            value: features.magicDnsEnabled,
+            flagKey: 'magic_dns_enabled',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeatureFlagTile extends ConsumerStatefulWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool value;
+  final String flagKey;
+
+  const _FeatureFlagTile({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.value,
+    required this.flagKey,
+  });
+
+  @override
+  ConsumerState<_FeatureFlagTile> createState() => _FeatureFlagTileState();
+}
+
+class _FeatureFlagTileState extends ConsumerState<_FeatureFlagTile> {
+  bool _isSaving = false;
+
+  Future<void> _toggleFlag(bool newValue) async {
+    setState(() => _isSaving = true);
+    final messenger = ScaffoldMessenger.of(context);
+
+    try {
+      await ref.read(featuresProvider.notifier).setFlag(widget.flagKey, newValue);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('${widget.title} ${newValue ? 'enabled' : 'disabled'}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Failed to update: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      secondary: Icon(widget.icon, color: widget.value ? AppTheme.primary : Colors.grey),
+      title: Text(widget.title),
+      subtitle: Text(
+        widget.subtitle,
+        style: TextStyle(fontSize: 13, color: Colors.grey[500]),
+      ),
+      value: widget.value,
+      onChanged: _isSaving ? null : _toggleFlag,
+      activeTrackColor: AppTheme.primary.withValues(alpha: 0.5),
+    );
   }
 }
 
