@@ -330,4 +330,313 @@ class ClientRepository {
     ''', {'id': id, 'hostname': hostname});
     return result.isNotEmpty;
   }
+
+  // ============================================================
+  // User-Device Relationship Methods
+  // ============================================================
+
+  /// Get client by user ID and hardware ID
+  /// Used for device lookup during login (race condition safe)
+  Future<Client?> getByUserAndHardwareId(String userId, String hardwareId) async {
+    final result = await db.execute('''
+      SELECT * FROM clients
+      WHERE user_id = @userId AND hardware_id = @hardwareId
+    ''', {'userId': userId, 'hardwareId': hardwareId});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Get all devices for a user
+  Future<List<Client>> getUserDevices(String userId) async {
+    final result = await db.execute('''
+      SELECT * FROM clients
+      WHERE user_id = @userId
+      ORDER BY created_at DESC
+    ''', {'userId': userId});
+
+    return result.map((row) => Client.fromRow(row.toColumnMap())).toList();
+  }
+
+  /// Get device count for a user
+  Future<int> getUserDeviceCount(String userId) async {
+    final result = await db.execute(
+      'SELECT COUNT(*) FROM clients WHERE user_id = @userId',
+      {'userId': userId},
+    );
+    return result.first[0] as int;
+  }
+
+  /// Create a user-owned device with upsert pattern (race condition safe)
+  /// If device already exists for user+hardware_id, updates last_seen and returns existing
+  /// Otherwise creates new device with generated keys
+  Future<({Client client, bool isNew})> upsertUserDevice({
+    required String userId,
+    required String hardwareId,
+    required String name,
+    String? platform,
+    String? platformVersion,
+    String? clientVersion,
+    // For new devices only
+    String? publicKey,
+    String? privateKeyEnc,
+    String? presharedKey,
+    String? assignedIp,
+    List<String>? allowedIps,
+    DateTime? keyExpiresAt,
+    String approvalStatus = 'auto_approved',
+    String? dnsName,
+    String? dnsFqdn,
+  }) async {
+    // Try to update existing device first
+    final existing = await db.execute('''
+      UPDATE clients
+      SET last_seen_at = NOW(),
+          platform_version = COALESCE(@platformVersion, platform_version),
+          client_version = COALESCE(@clientVersion, client_version),
+          updated_at = NOW()
+      WHERE user_id = @userId AND hardware_id = @hardwareId
+      RETURNING *
+    ''', {
+      'userId': userId,
+      'hardwareId': hardwareId,
+      'platformVersion': platformVersion,
+      'clientVersion': clientVersion,
+    });
+
+    if (existing.isNotEmpty) {
+      return (client: Client.fromRow(existing.first.toColumnMap()), isNew: false);
+    }
+
+    // Create new device
+    final result = await db.execute('''
+      INSERT INTO clients (
+        user_id, hardware_id, name, platform, platform_version, client_version,
+        public_key, private_key_enc, preshared_key,
+        assigned_ip, allowed_ips, key_expires_at, approval_status,
+        dns_name, dns_fqdn
+      ) VALUES (
+        @userId, @hardwareId, @name, @platform, @platformVersion, @clientVersion,
+        @publicKey, @privateKeyEnc, @presharedKey,
+        @assignedIp::inet, @allowedIps::inet[], @keyExpiresAt, @approvalStatus,
+        @dnsName, @dnsFqdn
+      )
+      ON CONFLICT (user_id, hardware_id)
+        WHERE user_id IS NOT NULL AND hardware_id IS NOT NULL
+      DO UPDATE SET
+        last_seen_at = NOW(),
+        platform_version = COALESCE(EXCLUDED.platform_version, clients.platform_version),
+        client_version = COALESCE(EXCLUDED.client_version, clients.client_version),
+        updated_at = NOW()
+      RETURNING *, (xmax = 0) AS is_insert
+    ''', {
+      'userId': userId,
+      'hardwareId': hardwareId,
+      'name': name,
+      'platform': platform,
+      'platformVersion': platformVersion,
+      'clientVersion': clientVersion,
+      'publicKey': publicKey,
+      'privateKeyEnc': privateKeyEnc,
+      'presharedKey': presharedKey,
+      'assignedIp': assignedIp,
+      'allowedIps': allowedIps != null ? '{${allowedIps.join(',')}}' : '{10.0.0.0/24}',
+      'keyExpiresAt': keyExpiresAt,
+      'approvalStatus': approvalStatus,
+      'dnsName': dnsName,
+      'dnsFqdn': dnsFqdn,
+    });
+
+    final row = result.first.toColumnMap();
+    final isInsert = row['is_insert'] as bool? ?? true;
+    return (client: Client.fromRow(row), isNew: isInsert);
+  }
+
+  /// Link an anonymous device to a user
+  Future<Client?> linkToUser(String clientId, String userId) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET user_id = @userId,
+          device_token_hash = NULL,
+          updated_at = NOW()
+      WHERE id = @clientId AND user_id IS NULL
+      RETURNING *
+    ''', {'clientId': clientId, 'userId': userId});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Unlink a device from its user (makes it anonymous)
+  Future<Client?> unlinkFromUser(String clientId) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET user_id = NULL, updated_at = NOW()
+      WHERE id = @clientId
+      RETURNING *
+    ''', {'clientId': clientId});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  // ============================================================
+  // Approval Status Methods (Tailscale-inspired)
+  // ============================================================
+
+  /// Set device approval status
+  Future<Client?> setApprovalStatus(
+    String id,
+    String status, {
+    String? approvedBy,
+  }) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET approval_status = @status,
+          approved_by = @approvedBy,
+          approved_at = CASE WHEN @status IN ('approved', 'auto_approved') THEN NOW() ELSE NULL END,
+          updated_at = NOW()
+      WHERE id = @id
+      RETURNING *
+    ''', {'id': id, 'status': status, 'approvedBy': approvedBy});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Get devices pending approval
+  Future<List<Client>> getPendingApproval() async {
+    final result = await db.execute('''
+      SELECT * FROM clients
+      WHERE approval_status = 'pending_approval'
+      ORDER BY created_at ASC
+    ''');
+
+    return result.map((row) => Client.fromRow(row.toColumnMap())).toList();
+  }
+
+  /// Get count of devices pending approval
+  Future<int> getPendingApprovalCount() async {
+    final result = await db.execute(
+      "SELECT COUNT(*) FROM clients WHERE approval_status = 'pending_approval'",
+    );
+    return result.first[0] as int;
+  }
+
+  // ============================================================
+  // Key Expiry Methods (Tailscale-inspired)
+  // ============================================================
+
+  /// Update key expiry date
+  Future<Client?> setKeyExpiry(String id, DateTime? expiresAt) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET key_expires_at = @expires, updated_at = NOW()
+      WHERE id = @id
+      RETURNING *
+    ''', {'id': id, 'expires': expiresAt});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Update keys and reset expiry (for re-authentication)
+  Future<Client?> updateKeysAndResetExpiry(
+    String id, {
+    required String publicKey,
+    required String privateKeyEnc,
+    String? presharedKey,
+    DateTime? keyExpiresAt,
+  }) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET public_key = @publicKey,
+          private_key_enc = @privateKeyEnc,
+          preshared_key = @presharedKey,
+          key_expires_at = @keyExpiresAt,
+          updated_at = NOW()
+      WHERE id = @id
+      RETURNING *
+    ''', {
+      'id': id,
+      'publicKey': publicKey,
+      'privateKeyEnc': privateKeyEnc,
+      'presharedKey': presharedKey,
+      'keyExpiresAt': keyExpiresAt,
+    });
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Get devices with expired keys
+  Future<List<Client>> getExpiredKeys() async {
+    final result = await db.execute('''
+      SELECT * FROM clients
+      WHERE key_expires_at IS NOT NULL AND key_expires_at < NOW()
+      ORDER BY key_expires_at ASC
+    ''');
+
+    return result.map((row) => Client.fromRow(row.toColumnMap())).toList();
+  }
+
+  /// Get devices expiring within a given duration
+  Future<List<Client>> getExpiringKeys(Duration within) async {
+    final result = await db.execute('''
+      SELECT * FROM clients
+      WHERE key_expires_at IS NOT NULL
+        AND key_expires_at > NOW()
+        AND key_expires_at < NOW() + @interval::interval
+      ORDER BY key_expires_at ASC
+    ''', {'interval': '${within.inSeconds} seconds'});
+
+    return result.map((row) => Client.fromRow(row.toColumnMap())).toList();
+  }
+
+  // ============================================================
+  // MagicDNS Methods (Tailscale-inspired)
+  // ============================================================
+
+  /// Update DNS name for a device
+  Future<Client?> setDnsName(String id, String dnsName, String dnsFqdn) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET dns_name = @dnsName, dns_fqdn = @dnsFqdn, updated_at = NOW()
+      WHERE id = @id
+      RETURNING *
+    ''', {'id': id, 'dnsName': dnsName, 'dnsFqdn': dnsFqdn});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Check if DNS name is already taken
+  Future<bool> isDnsNameTaken(String dnsName, {String? excludeId}) async {
+    final result = await db.execute('''
+      SELECT EXISTS(
+        SELECT 1 FROM clients
+        WHERE dns_name = @dnsName
+          AND (@excludeId IS NULL OR id != @excludeId)
+      )
+    ''', {'dnsName': dnsName, 'excludeId': excludeId});
+
+    return result.first[0] as bool;
+  }
+
+  /// Get all devices with DNS names (for hosts file generation)
+  Future<List<Map<String, String>>> getAllDnsEntries() async {
+    final result = await db.execute('''
+      SELECT dns_fqdn, host(assigned_ip) as ip
+      FROM clients
+      WHERE dns_name IS NOT NULL AND dns_fqdn IS NOT NULL
+        AND status = 'active'
+        AND (approval_status = 'approved' OR approval_status = 'auto_approved')
+      ORDER BY dns_name
+    ''');
+
+    return result.map((row) => {
+      'fqdn': row[0] as String,
+      'ip': row[1] as String,
+    }).toList();
+  }
 }

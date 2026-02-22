@@ -231,7 +231,7 @@ class EnrollmentService {
     }
 
     // Get device info
-    final hardwareId = await _getHardwareId();
+    final hardwareId = await getHardwareId();
     final platform = _getPlatform();
 
     // Build the API URL from server URL
@@ -351,7 +351,7 @@ class EnrollmentService {
       'machine_name': Platform.localHostname,
       'platform': _getPlatform(),
       'platform_version': Platform.operatingSystemVersion,
-      'hardware_id': await _getHardwareId(),
+      'hardware_id': await getHardwareId(),
       'client_version': AppVersion.version,
     };
   }
@@ -366,7 +366,7 @@ class EnrollmentService {
   /// Get a unique hardware identifier
   ///
   /// This is used to uniquely identify the device for enrollment.
-  Future<String> _getHardwareId() async {
+  Future<String> getHardwareId() async {
     // Try to get a stable hardware ID
     // On macOS: Use IOPlatformUUID
     // On Windows: Use MachineGuid from registry

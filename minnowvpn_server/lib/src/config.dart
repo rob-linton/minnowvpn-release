@@ -31,6 +31,10 @@ class ServerConfig {
   // Feature flags for gradual rollout and migration
   final bool enableTokenExpiration; // Device tokens expire after 48h
   final bool acceptLegacyApiPrefix; // Accept both sg_live_ and minnowvpn_ prefixes
+  final bool enableUserAuth; // Enable user authentication (login/signup)
+  final bool enableKeyExpiry; // Enable device key expiration (Tailscale-inspired)
+  final bool enableDeviceApproval; // Require admin approval for new devices
+  final bool enableMagicDns; // Enable auto DNS names for devices
 
   const ServerConfig({
     required this.host,
@@ -50,6 +54,10 @@ class ServerConfig {
     required this.serverDomain,
     this.enableTokenExpiration = false,
     this.acceptLegacyApiPrefix = true,
+    this.enableUserAuth = false,
+    this.enableKeyExpiry = false,
+    this.enableDeviceApproval = false,
+    this.enableMagicDns = false,
   });
 
   /// Create config from environment variables
@@ -91,6 +99,10 @@ class ServerConfig {
       // Feature flags
       enableTokenExpiration: _env('ENABLE_TOKEN_EXPIRATION', 'false') == 'true',
       acceptLegacyApiPrefix: _env('ACCEPT_LEGACY_API_PREFIX', 'true') == 'true',
+      enableUserAuth: _env('ENABLE_USER_AUTH', 'false') == 'true',
+      enableKeyExpiry: _env('ENABLE_KEY_EXPIRY', 'false') == 'true',
+      enableDeviceApproval: _env('ENABLE_DEVICE_APPROVAL', 'false') == 'true',
+      enableMagicDns: _env('ENABLE_MAGIC_DNS', 'false') == 'true',
     );
   }
 }

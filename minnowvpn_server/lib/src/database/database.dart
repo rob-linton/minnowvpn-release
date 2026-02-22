@@ -416,4 +416,158 @@ const _migrations = <_Migration>[
       ON api_keys(is_active, expires_at)
       WHERE is_active = true;
   '''),
+
+  _Migration('011_user_authentication', '''
+    -- Users table (VPN end-users, separate from admins)
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      email VARCHAR(255) UNIQUE NOT NULL,
+      email_verified_at TIMESTAMPTZ,
+      password_hash VARCHAR(255),
+      name VARCHAR(255),
+
+      -- SSO linking (same pattern as admins)
+      sso_provider VARCHAR(50),
+      sso_subject VARCHAR(255),
+
+      -- Status & limits
+      status VARCHAR(20) DEFAULT 'pending',
+      device_limit INT DEFAULT 5,
+
+      -- Security
+      failed_login_attempts INT DEFAULT 0,
+      locked_until TIMESTAMPTZ,
+
+      -- Metadata
+      last_login_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW(),
+      expires_at TIMESTAMPTZ,
+
+      -- Allow pending state (neither password nor SSO yet)
+      CONSTRAINT users_active_auth_check CHECK (
+        status = 'pending' OR password_hash IS NOT NULL OR sso_subject IS NOT NULL
+      )
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+    CREATE INDEX IF NOT EXISTS idx_users_sso ON users(sso_provider, sso_subject);
+    CREATE INDEX IF NOT EXISTS idx_users_status ON users(status);
+
+    -- User sessions for session management
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id UUID REFERENCES clients(id) ON DELETE SET NULL,
+      token_jti VARCHAR(64) UNIQUE NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      last_activity_at TIMESTAMPTZ DEFAULT NOW(),
+      ip_address INET,
+      user_agent TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_jti ON user_sessions(token_jti);
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at);
+
+    -- Password reset tokens
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash VARCHAR(64) NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
+
+    -- Device settings (singleton for global device management settings)
+    CREATE TABLE IF NOT EXISTS device_settings (
+      id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      key_expiry_enabled BOOLEAN DEFAULT false,
+      key_expiry_days INT DEFAULT 180,
+      key_expiry_warning_days INT DEFAULT 7,
+      device_approval_required BOOLEAN DEFAULT false,
+      auto_approve_sso_users BOOLEAN DEFAULT true,
+      magic_dns_enabled BOOLEAN DEFAULT false,
+      magic_dns_suffix VARCHAR(255),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    -- Insert default device settings
+    INSERT INTO device_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+    -- Add user_id to clients table for linking devices to users
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES users(id) ON DELETE SET NULL;
+
+    -- Add key expiry fields
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS key_expires_at TIMESTAMPTZ;
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS key_expiry_days INT;
+
+    -- Add device approval fields
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) DEFAULT 'auto_approved';
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS approved_by UUID REFERENCES admins(id);
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+
+    -- Add MagicDNS fields
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS dns_name VARCHAR(63);
+    ALTER TABLE clients ADD COLUMN IF NOT EXISTS dns_fqdn VARCHAR(255);
+
+    -- Indexes for new client columns
+    CREATE INDEX IF NOT EXISTS idx_clients_user_id ON clients(user_id);
+    CREATE INDEX IF NOT EXISTS idx_clients_key_expires ON clients(key_expires_at) WHERE key_expires_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_clients_approval ON clients(approval_status);
+    CREATE INDEX IF NOT EXISTS idx_clients_dns_name ON clients(dns_name);
+
+    -- Prevent same hardware_id for multiple devices owned by same user
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_user_hardware
+      ON clients(user_id, hardware_id)
+      WHERE user_id IS NOT NULL AND hardware_id IS NOT NULL;
+
+    -- Unique DNS names within the network
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_dns_name_unique
+      ON clients(dns_name)
+      WHERE dns_name IS NOT NULL;
+
+    -- Add comments to deprecate orphaned user fields
+    COMMENT ON COLUMN clients.user_email IS 'DEPRECATED: Use user_id FK instead. Retained for anonymous device metadata only.';
+    COMMENT ON COLUMN clients.user_name IS 'DEPRECATED: Use user_id FK instead. Retained for anonymous device metadata only.';
+  '''),
+
+  _Migration('012_scim_tables', '''
+    -- SCIM API tokens (same pattern as API keys)
+    CREATE TABLE IF NOT EXISTS scim_tokens (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name VARCHAR(255) NOT NULL,
+      token_hash VARCHAR(64) NOT NULL,
+      token_prefix VARCHAR(12) NOT NULL,
+      provider VARCHAR(50),
+      created_by UUID REFERENCES admins(id),
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      last_used_at TIMESTAMPTZ,
+      is_active BOOLEAN DEFAULT true
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_scim_tokens_hash ON scim_tokens(token_hash);
+    CREATE INDEX IF NOT EXISTS idx_scim_tokens_active ON scim_tokens(is_active);
+
+    -- SCIM sync log for debugging (30-day retention)
+    CREATE TABLE IF NOT EXISTS scim_sync_log (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      provider VARCHAR(50) NOT NULL,
+      operation VARCHAR(20) NOT NULL,
+      resource_type VARCHAR(20) NOT NULL,
+      resource_id VARCHAR(255),
+      user_id UUID REFERENCES users(id),
+      request_body JSONB,
+      response_status INT,
+      error_message TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_scim_sync_created ON scim_sync_log(created_at);
+    CREATE INDEX IF NOT EXISTS idx_scim_sync_user ON scim_sync_log(user_id);
+  '''),
 ];

@@ -11,10 +11,13 @@ import 'api/routes/auth_routes.dart';
 import 'api/routes/client_routes.dart';
 import 'api/routes/dashboard_routes.dart';
 import 'api/routes/enrollment_routes.dart';
+import 'api/routes/features_routes.dart';
 import 'api/routes/log_routes.dart';
 import 'api/routes/settings_routes.dart';
 import 'api/routes/sso_routes.dart';
 import 'api/routes/update_routes.dart';
+import 'api/routes/user_auth_routes.dart';
+import 'api/routes/user_devices_routes.dart';
 import 'api/routes/health_routes.dart';
 import 'api/routes/metrics_routes.dart';
 import 'api/routes/websocket_routes.dart';
@@ -28,12 +31,16 @@ import 'services/email_service.dart';
 import 'services/email_queue_service.dart';
 import 'services/key_service.dart';
 import 'services/sso/sso_manager.dart';
+import 'services/user_auth_service.dart';
+import 'services/user_device_service.dart';
 import 'repositories/client_repository.dart';
 import 'repositories/admin_repository.dart';
 import 'repositories/api_key_repository.dart';
 import 'repositories/email_settings_repository.dart';
 import 'repositories/log_repository.dart';
 import 'repositories/server_config_repository.dart';
+import 'repositories/user_repository.dart';
+import 'repositories/user_session_repository.dart';
 import 'services/cleanup_service.dart';
 
 class MinnowVpnServer {
@@ -135,11 +142,35 @@ class MinnowVpnServer {
     );
     _log.info('WebSocket routes initialized');
 
+    // Initialize user repositories and services (for user auth feature)
+    final userRepo = UserRepository(_database!);
+    final userSessionRepo = UserSessionRepository(_database!);
+
+    // Initialize user auth service
+    final userAuthService = UserAuthService(
+      userRepo: userRepo,
+      sessionRepo: userSessionRepo,
+      logRepo: logRepo,
+      jwtSecret: config.jwtSecret,
+      redis: _redis,
+    );
+
+    // Initialize user device service
+    final userDeviceService = UserDeviceService(
+      clientRepo: clientRepo,
+      userRepo: userRepo,
+      serverConfigRepo: serverConfigRepo,
+      keyService: keyService,
+      db: _database!,
+    );
+
     // Initialize middleware
     final authMiddleware = AuthMiddleware(
       config.jwtSecret,
       adminRepo,
       apiKeyRepo: apiKeyRepo,
+      userRepo: userRepo,
+      redis: _redis,
       acceptLegacyApiPrefix: config.acceptLegacyApiPrefix,
     );
 
@@ -153,6 +184,10 @@ class MinnowVpnServer {
     // Prometheus metrics (no auth) - for observability
     final metricsRoutes = MetricsRoutes(database: _database, redis: _redis);
     router.mount('/metrics', metricsRoutes.router.call);
+
+    // Feature flags (no auth) - for clients to check enabled features
+    final featuresRoutes = FeaturesRoutes(config);
+    router.mount('/api/v1/features', featuresRoutes.router.call);
 
     // Auth routes (no auth for login)
     final authRoutes = AuthRoutes(
@@ -182,6 +217,34 @@ class MinnowVpnServer {
           .addMiddleware(authMiddleware.requireAdmin())
           .addHandler(ssoRoutes.adminRouter.call),
     );
+
+    // User authentication routes (conditionally enabled)
+    if (config.enableUserAuth) {
+      _log.info('User authentication feature enabled');
+
+      // User auth routes (no auth for login/register)
+      final userAuthRoutes = UserAuthRoutes(
+        userAuthService,
+        deviceService: userDeviceService,
+        redis: _redis,
+      );
+      router.mount('/api/v1/user/auth', userAuthRoutes.router.call);
+
+      // User devices routes (user auth required)
+      final userDevicesRoutes = UserDevicesRoutes(
+        clientRepo: clientRepo,
+        userRepo: userRepo,
+        sessionRepo: userSessionRepo,
+        logRepo: logRepo,
+        redis: _redis,
+      );
+      router.mount(
+        '/api/v1/user/devices',
+        Pipeline()
+            .addMiddleware(authMiddleware.requireUser())
+            .addHandler(userDevicesRoutes.router.call),
+      );
+    }
 
     // Client routes (admin auth required)
     final clientRoutes = ClientRoutes(

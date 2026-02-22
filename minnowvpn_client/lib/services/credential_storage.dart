@@ -19,6 +19,12 @@ class CredentialStorage {
   static const _vpnConfigKey = '${_keyPrefix}vpn_config';
   static const _configVersionKey = '${_keyPrefix}config_version';
 
+  // User auth keys (for user login feature)
+  static const _userAccessTokenKey = '${_keyPrefix}user_access_token';
+  static const _userRefreshTokenKey = '${_keyPrefix}user_refresh_token';
+  static const _userProfileKey = '${_keyPrefix}user_profile';
+  static const _userDeviceIdKey = '${_keyPrefix}user_device_id';
+
   final FlutterSecureStorage _storage;
 
   static final CredentialStorage _instance = CredentialStorage._();
@@ -103,6 +109,76 @@ class CredentialStorage {
   Future<bool> hasAuthTokens() async {
     final token = await _storage.read(key: _accessTokenKey);
     return token != null && token.isNotEmpty;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // USER AUTHENTICATION (for user login feature)
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Get stored user auth tokens
+  Future<UserAuthTokens?> getUserAuthTokens() async {
+    final accessToken = await _storage.read(key: _userAccessTokenKey);
+    final refreshToken = await _storage.read(key: _userRefreshTokenKey);
+
+    if (accessToken == null) return null;
+
+    return UserAuthTokens(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+    );
+  }
+
+  /// Store user auth tokens securely
+  Future<void> setUserAuthTokens(UserAuthTokens tokens) async {
+    await Future.wait([
+      _storage.write(key: _userAccessTokenKey, value: tokens.accessToken),
+      if (tokens.refreshToken != null)
+        _storage.write(key: _userRefreshTokenKey, value: tokens.refreshToken),
+    ]);
+  }
+
+  /// Clear user auth tokens (on logout)
+  Future<void> clearUserAuthTokens() async {
+    await Future.wait([
+      _storage.delete(key: _userAccessTokenKey),
+      _storage.delete(key: _userRefreshTokenKey),
+      _storage.delete(key: _userProfileKey),
+      _storage.delete(key: _userDeviceIdKey),
+    ]);
+  }
+
+  /// Check if user is logged in
+  Future<bool> isUserLoggedIn() async {
+    final token = await _storage.read(key: _userAccessTokenKey);
+    return token != null && token.isNotEmpty;
+  }
+
+  /// Get stored user profile
+  Future<UserProfile?> getUserProfile() async {
+    final profileJson = await _storage.read(key: _userProfileKey);
+    if (profileJson == null) return null;
+
+    try {
+      final data = jsonDecode(profileJson) as Map<String, dynamic>;
+      return UserProfile.fromJson(data);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Store user profile
+  Future<void> setUserProfile(UserProfile profile) async {
+    await _storage.write(key: _userProfileKey, value: jsonEncode(profile.toJson()));
+  }
+
+  /// Get stored user device ID (the device created during login)
+  Future<String?> getUserDeviceId() async {
+    return _storage.read(key: _userDeviceIdKey);
+  }
+
+  /// Store user device ID
+  Future<void> setUserDeviceId(String deviceId) async {
+    await _storage.write(key: _userDeviceIdKey, value: deviceId);
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -242,4 +318,72 @@ class StoredVpnConfig {
     required this.config,
     required this.version,
   });
+}
+
+/// Container for user auth tokens (for user login feature)
+class UserAuthTokens {
+  final String accessToken;
+  final String? refreshToken;
+
+  UserAuthTokens({
+    required this.accessToken,
+    this.refreshToken,
+  });
+
+  /// Check if refresh token is available
+  bool get canRefresh => refreshToken != null && refreshToken!.isNotEmpty;
+
+  /// Create from JSON map (from login response)
+  factory UserAuthTokens.fromJson(Map<String, dynamic> json) {
+    return UserAuthTokens(
+      accessToken: json['access_token'] as String,
+      refreshToken: json['refresh_token'] as String?,
+    );
+  }
+
+  /// Convert to JSON map
+  Map<String, dynamic> toJson() => {
+        'access_token': accessToken,
+        'refresh_token': refreshToken,
+      };
+}
+
+/// Container for user profile data
+class UserProfile {
+  final String id;
+  final String email;
+  final String? name;
+  final String status;
+  final int deviceLimit;
+
+  UserProfile({
+    required this.id,
+    required this.email,
+    this.name,
+    required this.status,
+    required this.deviceLimit,
+  });
+
+  /// Create from JSON map (from login response)
+  factory UserProfile.fromJson(Map<String, dynamic> json) {
+    return UserProfile(
+      id: json['id'] as String,
+      email: json['email'] as String,
+      name: json['name'] as String?,
+      status: json['status'] as String? ?? 'active',
+      deviceLimit: json['device_limit'] as int? ?? 5,
+    );
+  }
+
+  /// Convert to JSON map
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'email': email,
+        'name': name,
+        'status': status,
+        'device_limit': deviceLimit,
+      };
+
+  /// Display name (name or email)
+  String get displayName => name ?? email;
 }
