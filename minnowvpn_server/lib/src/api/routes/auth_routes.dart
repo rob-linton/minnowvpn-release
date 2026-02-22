@@ -12,6 +12,7 @@ import '../../repositories/log_repository.dart';
 import '../../repositories/server_config_repository.dart';
 import '../../services/key_service.dart';
 import '../../services/redis_service.dart';
+import '../../utils/validators.dart';
 
 /// Authentication routes
 class AuthRoutes {
@@ -80,20 +81,21 @@ class AuthRoutes {
       final email = data['email'] as String?;
       final password = data['password'] as String?;
 
-      if (email == null || email.isEmpty) {
+      if (email == null || !isValidEmail(email)) {
         return Response(400,
-            body: jsonEncode({'error': 'Email is required'}),
+            body: jsonEncode({'error': 'Valid email is required'}),
             headers: {'content-type': 'application/json'});
       }
 
-      if (password == null || password.length < 8) {
+      final passwordError = password != null ? validatePassword(password) : 'Password is required';
+      if (passwordError != null) {
         return Response(400,
-            body: jsonEncode({'error': 'Password must be at least 8 characters'}),
+            body: jsonEncode({'error': passwordError}),
             headers: {'content-type': 'application/json'});
       }
 
-      // Hash password
-      final passwordHash = BCrypt.hashpw(password, BCrypt.gensalt());
+      // Hash password (password is validated non-null above)
+      final passwordHash = BCrypt.hashpw(password!, BCrypt.gensalt());
 
       // Create admin
       final admin = await adminRepo.create(

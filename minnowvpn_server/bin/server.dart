@@ -117,14 +117,21 @@ Future<void> main(List<String> args) async {
     log.info('Server running at http://${config.host}:${config.port}');
     log.info('Press Ctrl+C to stop');
 
-    // Handle shutdown
-    ProcessSignal.sigint.watch().listen((_) async {
-      log.info('Shutting down...');
+    // Handle shutdown signals
+    Future<void> gracefulShutdown(String signal) async {
+      log.info('Received $signal, shutting down...');
       await server.stop();
       await _logFile?.flush();
       await _logFile?.close();
       exit(0);
-    });
+    }
+
+    ProcessSignal.sigint.watch().listen((_) => gracefulShutdown('SIGINT'));
+
+    // SIGTERM for container graceful shutdown (not available on Windows)
+    if (!Platform.isWindows) {
+      ProcessSignal.sigterm.watch().listen((_) => gracefulShutdown('SIGTERM'));
+    }
   } catch (e, stackTrace) {
     log.severe('Failed to start server: $e', e, stackTrace);
     await _logFile?.flush();

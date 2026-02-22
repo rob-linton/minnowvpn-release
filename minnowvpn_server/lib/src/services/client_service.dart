@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:postgres/postgres.dart' show Sql;
 import 'package:qr/qr.dart';
 
 import '../database/database.dart';
@@ -346,6 +347,41 @@ class ClientService {
       SET redeemed_at = NOW(), redeemed_by_hardware_id = @hardwareId
       WHERE code = @code
     ''', {'code': normalizedCode, 'hardwareId': hardwareId});
+  }
+
+  /// Atomically validate and redeem an enrollment code
+  /// Returns the client ID if successful, null if code is invalid/expired/already used
+  /// Uses SELECT FOR UPDATE to prevent race conditions
+  Future<String?> validateAndRedeemCode(
+    String code,
+    String hardwareId,
+  ) async {
+    final normalizedCode = code.toUpperCase().replaceAll('-', '');
+
+    return await db.runTx((tx) async {
+      // Lock the row with FOR UPDATE to prevent concurrent redemption
+      final result = await tx.execute(Sql.named('''
+        SELECT client_id
+        FROM enrollment_codes
+        WHERE code = @code
+          AND expires_at > NOW()
+          AND redeemed_at IS NULL
+        FOR UPDATE
+      '''), parameters: {'code': normalizedCode});
+
+      if (result.isEmpty) return null;
+
+      final clientId = result.first[0] as String;
+
+      // Mark as redeemed within the same transaction
+      await tx.execute(Sql.named('''
+        UPDATE enrollment_codes
+        SET redeemed_at = NOW(), redeemed_by_hardware_id = @hardwareId
+        WHERE code = @code
+      '''), parameters: {'code': normalizedCode, 'hardwareId': hardwareId});
+
+      return clientId;
+    });
   }
 
   /// Generate 8-character enrollment code

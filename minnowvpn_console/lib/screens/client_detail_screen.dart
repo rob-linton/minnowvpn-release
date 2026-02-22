@@ -265,12 +265,15 @@ class ClientDetailScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          OutlinedButton(
-                            onPressed: () => _confirmRegenerateKeys(context, ref, client),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppTheme.warning,
+                          Tooltip(
+                            message: 'Coming soon',
+                            child: OutlinedButton(
+                              onPressed: null, // Disabled until implemented
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: AppTheme.warning,
+                              ),
+                              child: const Text('Regenerate'),
                             ),
-                            child: const Text('Regenerate'),
                           ),
                         ],
                       ),
@@ -430,32 +433,7 @@ class ClientDetailScreen extends ConsumerWidget {
     ref.invalidate(clientDetailProvider(id));
   }
 
-  void _confirmRegenerateKeys(BuildContext context, WidgetRef ref, Client client) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Regenerate Keys'),
-        content: Text(
-          'Are you sure you want to regenerate keys for "${client.name}"? '
-          'The client will need to download a new configuration.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(context).pop();
-              // TODO: Implement regenerate keys
-            },
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.warning),
-            child: const Text('Regenerate'),
-          ),
-        ],
-      ),
-    );
-  }
+  // Key regeneration is not yet implemented - button is disabled in UI
 
   void _confirmDelete(BuildContext context, WidgetRef ref, Client client) {
     showDialog(

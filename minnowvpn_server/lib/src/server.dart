@@ -263,6 +263,7 @@ class MinnowVpnServer {
     // Use '*' for CORS in development - browsers don't support multiple origins
     final handler = Pipeline()
         .addMiddleware(logRequests())
+        .addMiddleware(maxBodySize()) // 5MB default limit for DoS protection
         .addMiddleware(corsHeaders(
           headers: {
             ACCESS_CONTROL_ALLOW_ORIGIN: '*',

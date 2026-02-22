@@ -217,8 +217,9 @@ class EnrollmentRoutes {
             headers: {'content-type': 'application/json'});
       }
 
-      // Validate the enrollment code
-      final clientId = await clientService.validateEnrollmentCode(code);
+      // Atomically validate and redeem the enrollment code
+      // Uses SELECT FOR UPDATE to prevent race conditions
+      final clientId = await clientService.validateAndRedeemCode(code, hardwareId);
       if (clientId == null) {
         return Response(400,
             body: jsonEncode({
@@ -227,9 +228,6 @@ class EnrollmentRoutes {
             }),
             headers: {'content-type': 'application/json'});
       }
-
-      // Mark code as redeemed
-      await clientService.redeemEnrollmentCode(code, hardwareId);
 
       // Update client with device info
       await clientService.updateClient(clientId, {
