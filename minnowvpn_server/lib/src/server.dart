@@ -16,6 +16,7 @@ import 'api/routes/settings_routes.dart';
 import 'api/routes/sso_routes.dart';
 import 'api/routes/update_routes.dart';
 import 'api/routes/health_routes.dart';
+import 'api/routes/metrics_routes.dart';
 import 'api/routes/websocket_routes.dart';
 import 'services/redis_service.dart';
 import 'api/middleware/logging_middleware.dart';
@@ -148,6 +149,10 @@ class MinnowVpnServer {
     // Health check (no auth) - with DB and Redis for readiness checks
     final healthRoutes = HealthRoutes(database: _database, redis: _redis);
     router.mount('/api/v1/health', healthRoutes.router.call);
+
+    // Prometheus metrics (no auth) - for observability
+    final metricsRoutes = MetricsRoutes(database: _database, redis: _redis);
+    router.mount('/metrics', metricsRoutes.router.call);
 
     // Auth routes (no auth for login)
     final authRoutes = AuthRoutes(
