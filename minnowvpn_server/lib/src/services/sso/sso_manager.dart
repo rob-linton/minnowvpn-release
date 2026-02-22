@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:logging/logging.dart';
+
 import '../../database/database.dart';
+import '../key_service.dart';
 import 'azure_provider.dart' show AzureADProvider, generateCodeVerifier, generateState;
 import 'google_provider.dart';
 import 'okta_provider.dart';
@@ -9,14 +12,62 @@ import 'sso_provider.dart';
 /// Manages SSO providers and authentication flows
 class SSOManager {
   final Database db;
+  final KeyService? keyService;
+  final _log = Logger('SSOManager');
   final Map<String, SSOProvider> _providers = {};
   final Map<String, _PendingAuth> _pendingAuths = {};
 
-  SSOManager(this.db);
+  SSOManager(this.db, {this.keyService});
 
   /// Initialize SSO providers from database configuration
   Future<void> init() async {
+    // Migrate any plaintext secrets to encrypted format
+    await _migrateSecretsToEncrypted();
     await _loadProviders();
+  }
+
+  /// Migrate existing plaintext client_secret to encrypted client_secret_enc
+  Future<void> _migrateSecretsToEncrypted() async {
+    if (keyService == null) {
+      _log.fine('KeyService not available, skipping secret migration');
+      return;
+    }
+
+    try {
+      // Find configs with plaintext secret but no encrypted version
+      final result = await db.execute('''
+        SELECT provider_id, client_secret FROM sso_configs
+        WHERE client_secret IS NOT NULL AND client_secret_enc IS NULL
+      ''');
+
+      for (final row in result) {
+        final providerId = row[0] as String;
+        final clientSecret = row[1] as String?;
+
+        if (clientSecret != null && clientSecret.isNotEmpty) {
+          try {
+            final encrypted = await keyService!.encryptSecret(clientSecret);
+
+            // Update with encrypted secret and clear plaintext
+            await db.execute('''
+              UPDATE sso_configs
+              SET client_secret_enc = @encrypted, client_secret = NULL
+              WHERE provider_id = @provider_id
+            ''', {
+              'encrypted': encrypted,
+              'provider_id': providerId,
+            });
+
+            _log.info('Migrated SSO secret for provider: $providerId');
+          } catch (e) {
+            _log.severe('Failed to migrate secret for $providerId: $e');
+          }
+        }
+      }
+    } catch (e) {
+      // Table might not exist or column not added yet
+      _log.fine('SSO secret migration skipped: $e');
+    }
   }
 
   /// Load provider configurations from database
@@ -27,11 +78,26 @@ class SSOManager {
       ''');
 
       for (final row in result) {
-        final config = SSOConfig.fromJson(row.toColumnMap());
+        var config = SSOConfig.fromJson(row.toColumnMap());
+
+        // Decrypt client secret if encrypted version exists
+        if (config.clientSecretEnc != null && keyService != null) {
+          try {
+            final decrypted = await keyService!.decryptSecret(config.clientSecretEnc!);
+            config = config.copyWithDecryptedSecret(decrypted);
+          } catch (e) {
+            _log.warning('Failed to decrypt client secret for ${config.providerId}: $e');
+          }
+        } else if (config.clientSecret == null && config.clientSecretEnc != null) {
+          // KeyService not available but encrypted secret exists
+          _log.warning('Cannot decrypt SSO secret for ${config.providerId}: KeyService not configured');
+        }
+
         _registerProvider(config);
       }
     } catch (e) {
       // Table might not exist yet
+      _log.fine('SSO configs table not available: $e');
     }
   }
 
@@ -181,17 +247,28 @@ class SSOManager {
 
   /// Save or update SSO configuration
   Future<void> saveConfig(SSOConfig config) async {
+    // Encrypt client secret if provided and KeyService is available
+    String? clientSecretEnc;
+    if (config.clientSecret != null && keyService != null) {
+      try {
+        clientSecretEnc = await keyService!.encryptSecret(config.clientSecret!);
+      } catch (e) {
+        _log.severe('Failed to encrypt client secret for ${config.providerId}: $e');
+        rethrow;
+      }
+    }
+
     await db.execute('''
       INSERT INTO sso_configs (
-        provider_id, client_id, client_secret, tenant_id, domain,
+        provider_id, client_id, client_secret_enc, tenant_id, domain,
         scopes, enabled, metadata
       ) VALUES (
-        @provider_id, @client_id, @client_secret, @tenant_id, @domain,
+        @provider_id, @client_id, @client_secret_enc, @tenant_id, @domain,
         @scopes, @enabled, @metadata
       )
       ON CONFLICT (provider_id) DO UPDATE SET
         client_id = @client_id,
-        client_secret = @client_secret,
+        client_secret_enc = COALESCE(@client_secret_enc, sso_configs.client_secret_enc),
         tenant_id = @tenant_id,
         domain = @domain,
         scopes = @scopes,
@@ -201,7 +278,7 @@ class SSOManager {
     ''', {
       'provider_id': config.providerId,
       'client_id': config.clientId,
-      'client_secret': config.clientSecret,
+      'client_secret_enc': clientSecretEnc,
       'tenant_id': config.tenantId,
       'domain': config.domain,
       'scopes': config.scopes,

@@ -11,14 +11,27 @@ class ApiKeyRepository {
   final Database db;
   final _random = Random.secure();
 
+  /// New API key prefix
+  static const newKeyPrefix = 'minnowvpn_';
+
+  /// Legacy API key prefix (for backward compatibility)
+  static const legacyKeyPrefix = 'sg_live_';
+
   ApiKeyRepository(this.db);
 
   /// Generate a new API key (returns the raw key - only shown once)
   String generateKey() {
-    // Format: sg_live_<32 random chars>
+    // Format: minnowvpn_<32 random chars>
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     final keyPart = List.generate(32, (_) => chars[_random.nextInt(chars.length)]).join();
-    return 'sg_live_$keyPart';
+    return '$newKeyPrefix$keyPart';
+  }
+
+  /// Check if a key has a valid prefix (either new or legacy)
+  static bool hasValidPrefix(String key, {bool acceptLegacy = true}) {
+    if (key.startsWith(newKeyPrefix)) return true;
+    if (acceptLegacy && key.startsWith(legacyKeyPrefix)) return true;
+    return false;
   }
 
   /// Hash a key for storage

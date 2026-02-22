@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -135,17 +136,28 @@ class AuthNotifier extends StateNotifier<AuthState> {
         isLoading: false,
       );
       return true;
-    } catch (e) {
-      String errorMsg = 'Login failed';
-      if (e.toString().contains('401')) {
+    } on DioException catch (e) {
+      String errorMsg;
+      if (e.response?.statusCode == 401) {
         errorMsg = 'Invalid email or password';
-      } else if (e.toString().contains('network')) {
+      } else if (e.response?.statusCode == 429) {
+        errorMsg = 'Too many login attempts. Please wait and try again.';
+      } else if (e.type == DioExceptionType.connectionError ||
+          e.type == DioExceptionType.connectionTimeout) {
         errorMsg = 'Network error - check your connection';
+      } else {
+        errorMsg = 'Login failed: ${e.response?.data?['error'] ?? e.message}';
       }
 
       state = state.copyWith(
         isLoading: false,
         error: errorMsg,
+      );
+      return false;
+    } catch (e) {
+      state = state.copyWith(
+        isLoading: false,
+        error: 'Login failed: $e',
       );
       return false;
     }

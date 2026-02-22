@@ -104,4 +104,58 @@ class KeyService {
       return false;
     }
   }
+
+  /// Encrypt a secret string for storage at rest
+  /// Uses AES-256-GCM with the configured encryption key
+  /// Returns base64-encoded encrypted data
+  Future<String> encryptSecret(String secret) async {
+    if (encryptionKey == null || encryptionKey!.isEmpty) {
+      // No encryption configured - return base64-encoded UTF-8 (development mode)
+      return base64Encode(utf8.encode(secret));
+    }
+
+    final algorithm = AesGcm.with256bits();
+    final secretKey = SecretKey(base64Decode(encryptionKey!));
+    final nonce = algorithm.newNonce();
+
+    final plaintext = utf8.encode(secret);
+    final secretBox = await algorithm.encrypt(
+      plaintext,
+      secretKey: secretKey,
+      nonce: nonce,
+    );
+
+    // Combine nonce + ciphertext + mac for storage
+    final combined = Uint8List.fromList([
+      ...secretBox.nonce,
+      ...secretBox.cipherText,
+      ...secretBox.mac.bytes,
+    ]);
+
+    return base64Encode(combined);
+  }
+
+  /// Decrypt a secret string from storage
+  /// Accepts base64-encoded encrypted data
+  Future<String> decryptSecret(String encryptedBase64) async {
+    final combined = base64Decode(encryptedBase64);
+
+    if (encryptionKey == null || encryptionKey!.isEmpty) {
+      // No encryption configured - decode UTF-8 directly (development mode)
+      return utf8.decode(combined);
+    }
+
+    final algorithm = AesGcm.with256bits();
+    final secretKey = SecretKey(base64Decode(encryptionKey!));
+
+    // Extract nonce (12 bytes), ciphertext, and mac (16 bytes)
+    final nonce = combined.sublist(0, 12);
+    final cipherText = combined.sublist(12, combined.length - 16);
+    final mac = Mac(combined.sublist(combined.length - 16));
+
+    final secretBox = SecretBox(cipherText, nonce: nonce, mac: mac);
+    final plaintext = await algorithm.decrypt(secretBox, secretKey: secretKey);
+
+    return utf8.decode(plaintext);
+  }
 }

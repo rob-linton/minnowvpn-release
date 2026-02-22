@@ -11,6 +11,7 @@ class ServerConfig {
   final String dbName;
   final String dbUser;
   final String dbPassword;
+  final bool dbSslEnabled; // Whether to use SSL for database connections
 
   // Redis
   final String redisHost;
@@ -27,6 +28,10 @@ class ServerConfig {
   // Server domain for deep links (e.g., vpn.company.com)
   final String serverDomain;
 
+  // Feature flags for gradual rollout and migration
+  final bool enableTokenExpiration; // Device tokens expire after 48h
+  final bool acceptLegacyApiPrefix; // Accept both sg_live_ and minnowvpn_ prefixes
+
   const ServerConfig({
     required this.host,
     required this.port,
@@ -35,6 +40,7 @@ class ServerConfig {
     required this.dbName,
     required this.dbUser,
     required this.dbPassword,
+    this.dbSslEnabled = false,
     required this.redisHost,
     required this.redisPort,
     this.redisPassword,
@@ -42,11 +48,28 @@ class ServerConfig {
     this.encryptionKey,
     required this.corsOrigins,
     required this.serverDomain,
+    this.enableTokenExpiration = false,
+    this.acceptLegacyApiPrefix = true,
   });
 
   /// Create config from environment variables
   /// Supports Docker secrets via _FILE suffix (e.g., DB_PASSWORD_FILE)
   factory ServerConfig.fromEnv() {
+    // Get JWT secret - use insecure default only for development
+    final jwtSecret = _envOrSecret('JWT_SECRET', '');
+    final isDevelopment = _env('ENVIRONMENT', 'development') == 'development';
+
+    if (jwtSecret.isEmpty) {
+      if (isDevelopment) {
+        stderr.writeln(
+            'WARNING: JWT_SECRET not set. Using insecure default for development only.');
+      } else {
+        throw StateError(
+            'JWT_SECRET environment variable is required in production. '
+            'Generate with: openssl rand -base64 32');
+      }
+    }
+
     return ServerConfig(
       host: _env('HOST', '0.0.0.0'),
       port: int.parse(_env('PORT', '8080')),
@@ -55,13 +78,19 @@ class ServerConfig {
       dbName: _env('DB_NAME', 'minnowvpn'),
       dbUser: _env('DB_USER', 'postgres'),
       dbPassword: _envOrSecret('DB_PASSWORD', ''),
+      dbSslEnabled: _env('DB_SSL_MODE', 'disable') == 'require',
       redisHost: _env('REDIS_HOST', 'localhost'),
       redisPort: int.parse(_env('REDIS_PORT', '6379')),
       redisPassword: _envOrSecretOrNull('REDIS_PASSWORD'),
-      jwtSecret: _envOrSecret('JWT_SECRET', 'change-me-in-production'),
+      jwtSecret: jwtSecret.isNotEmpty
+          ? jwtSecret
+          : 'insecure-development-secret-do-not-use-in-production',
       encryptionKey: _envOrSecretOrNull('ENCRYPTION_KEY'),
       corsOrigins: _env('CORS_ORIGINS', 'http://localhost:3000').split(','),
       serverDomain: _env('SERVER_DOMAIN', 'localhost:8080'),
+      // Feature flags
+      enableTokenExpiration: _env('ENABLE_TOKEN_EXPIRATION', 'false') == 'true',
+      acceptLegacyApiPrefix: _env('ACCEPT_LEGACY_API_PREFIX', 'true') == 'true',
     );
   }
 }

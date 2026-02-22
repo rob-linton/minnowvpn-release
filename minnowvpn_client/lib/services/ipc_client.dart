@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 /// Daemon installation/running status
@@ -90,12 +91,20 @@ class IpcClient {
     return '/var/run/minnowvpn/auth-token';
   }
 
+  /// Maximum SSE buffer size (1MB) to prevent memory exhaustion
+  static const int _maxSseBufferSize = 1024 * 1024;
+
+  /// Maximum SSE reconnection attempts before giving up
+  static const int _maxReconnectAttempts = 10;
+
   final String host;
   final int port;
   String? _authToken;
   http.Client? _httpClient;
   HttpClient? _sseClient;
   bool _sseRunning = false;
+  int _sseReconnectAttempts = 0;
+  Duration _sseReconnectDelay = const Duration(seconds: 5);
 
   final StreamController<VpnStatus> _statusController = StreamController.broadcast();
   final StreamController<bool> _connectionController = StreamController.broadcast();
@@ -164,28 +173,20 @@ class IpcClient {
     try {
       // Check if token file exists
       final tokenFile = File(tokenFilePath);
-      print('[IpcClient] Checking token file at: $tokenFilePath');
-
       final exists = await tokenFile.exists();
-      print('[IpcClient] Token file exists: $exists');
 
       if (!exists) {
-        print('[IpcClient] Token file not found - returning notInstalled');
         return DaemonStatus.notInstalled;
       }
 
       // Load token
-      print('[IpcClient] Reading token file...');
       final token = await tokenFile.readAsString();
-      print('[IpcClient] Token length: ${token.length}, empty: ${token.trim().isEmpty}');
 
       if (token.trim().isEmpty) {
-        print('[IpcClient] Token is empty - returning notInstalled');
         return DaemonStatus.notInstalled;
       }
 
       // Try to connect to daemon
-      print('[IpcClient] Connecting to daemon at http://$host:$port/api/v1/status');
       final client = http.Client();
       try {
         final response = await client
@@ -195,25 +196,19 @@ class IpcClient {
             )
             .timeout(const Duration(seconds: 3));
 
-        print('[IpcClient] Response status: ${response.statusCode}');
-
         if (response.statusCode == 200 || response.statusCode == 401) {
           // 200 = success, 401 = wrong token but daemon is responding
-          print('[IpcClient] Daemon is running');
           return DaemonStatus.running;
         }
-        print('[IpcClient] Unexpected status code - returning notRunning');
         return DaemonStatus.notRunning;
       } catch (e) {
         // Connection failed - daemon not responding
-        print('[IpcClient] HTTP error: $e - returning notRunning');
         return DaemonStatus.notRunning;
       } finally {
         client.close();
       }
     } catch (e) {
       // Error reading token file
-      print('[IpcClient] Exception: $e - returning notInstalled');
       return DaemonStatus.notInstalled;
     }
   }
@@ -225,6 +220,17 @@ class IpcClient {
       if (!await file.exists()) {
         return null;
       }
+
+      // Validate file permissions on Unix (should be 0640 or more restrictive)
+      if (!Platform.isWindows) {
+        final stat = await file.stat();
+        final mode = stat.mode & 0x1FF; // Last 9 bits (rwxrwxrwx)
+        // Check if file is world-readable (others have read permission)
+        if (mode & 0x4 != 0) {
+          debugPrint('Warning: Token file has insecure permissions (world-readable)');
+        }
+      }
+
       final token = await file.readAsString();
       return token.trim();
     } catch (e) {
@@ -236,11 +242,21 @@ class IpcClient {
   void _startSseListener() {
     _sseClient = HttpClient();
     _sseRunning = true;
+    // Reset reconnection state when starting fresh
+    _sseReconnectAttempts = 0;
+    _sseReconnectDelay = const Duration(seconds: 5);
     _connectSse();
   }
 
   Future<void> _connectSse() async {
     if (_sseClient == null || _authToken == null || !_sseRunning) return;
+
+    // Check reconnection limit
+    if (_sseReconnectAttempts >= _maxReconnectAttempts) {
+      debugPrint('SSE: Max reconnection attempts reached, giving up');
+      _connectionController.add(false);
+      return;
+    }
 
     try {
       final request = await _sseClient!.getUrl(Uri.parse('$_baseUrl/events'));
@@ -251,30 +267,65 @@ class IpcClient {
       final response = await request.close();
 
       if (response.statusCode != 200) {
-        // Retry after delay
-        await Future.delayed(const Duration(seconds: 5));
-        if (_sseRunning) _connectSse();
+        _scheduleReconnect();
         return;
       }
+
+      // Connection successful - reset reconnection state
+      _sseReconnectAttempts = 0;
+      _sseReconnectDelay = const Duration(seconds: 5);
 
       // Process SSE stream
       await for (final chunk in response.transform(utf8.decoder)) {
         if (!_sseRunning) break;
         _processSseChunk(chunk);
       }
-    } catch (e) {
-      // Reconnect on error after delay
-      await Future.delayed(const Duration(seconds: 5));
+
+      // Stream ended - reconnect if still running
       if (_sseRunning) {
-        _connectSse();
+        _scheduleReconnect();
+      }
+    } catch (e) {
+      // Reconnect on error
+      if (_sseRunning) {
+        _scheduleReconnect();
       }
     }
+  }
+
+  /// Schedule SSE reconnection with exponential backoff
+  void _scheduleReconnect() {
+    _sseReconnectAttempts++;
+
+    if (_sseReconnectAttempts >= _maxReconnectAttempts) {
+      debugPrint('SSE: Max reconnection attempts reached');
+      _connectionController.add(false);
+      return;
+    }
+
+    // Exponential backoff: 5s, 10s, 20s, 40s, 60s (capped)
+    Future.delayed(_sseReconnectDelay, () {
+      if (_sseRunning) _connectSse();
+    });
+
+    // Increase delay for next attempt, cap at 60 seconds
+    final nextDelay = _sseReconnectDelay * 2;
+    _sseReconnectDelay = nextDelay > const Duration(seconds: 60)
+        ? const Duration(seconds: 60)
+        : nextDelay;
   }
 
   String _sseBuffer = '';
 
   void _processSseChunk(String chunk) {
     _sseBuffer += chunk;
+
+    // Prevent buffer overflow - clear if too large
+    if (_sseBuffer.length > _maxSseBufferSize) {
+      debugPrint('SSE: Buffer overflow, clearing buffer');
+      _sseBuffer = '';
+      return;
+    }
 
     // Process complete events (double newline separated)
     while (_sseBuffer.contains('\n\n')) {
@@ -333,6 +384,9 @@ class IpcClient {
     _httpClient = null;
     _authToken = null;
     _sseBuffer = '';
+    // Reset reconnection state for next connection
+    _sseReconnectAttempts = 0;
+    _sseReconnectDelay = const Duration(seconds: 5);
     _connectionController.add(false);
   }
 

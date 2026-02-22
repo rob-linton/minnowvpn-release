@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../version.dart';
 import 'api_client.dart';
 import 'credential_storage.dart';
 
@@ -242,7 +245,7 @@ class EnrollmentService {
         'hardware_id': hardwareId,
         'platform': platform,
         'platform_version': Platform.operatingSystemVersion,
-        'client_version': '1.0.0',
+        'client_version': AppVersion.version,
       },
     );
 
@@ -349,7 +352,7 @@ class EnrollmentService {
       'platform': _getPlatform(),
       'platform_version': Platform.operatingSystemVersion,
       'hardware_id': await _getHardwareId(),
-      'client_version': '1.0.0', // TODO: Get from package info
+      'client_version': AppVersion.version,
     };
   }
 
@@ -412,11 +415,19 @@ class EnrollmentService {
     return fallbackId;
   }
 
+  /// Generate a proper UUID v4 using cryptographically secure random bytes
   String _generateUuid() {
-    // Simple UUID v4 generation
-    final random = DateTime.now().millisecondsSinceEpoch;
-    return '${random.toRadixString(16)}-${(random ~/ 1000).toRadixString(16)}'
-        '-${Platform.localHostname.hashCode.toRadixString(16)}';
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+
+    // Set version (4) and variant (RFC 4122) bits
+    bytes[6] = (bytes[6] & 0x0f) | 0x40; // Version 4
+    bytes[8] = (bytes[8] & 0x3f) | 0x80; // Variant RFC 4122
+
+    // Format as UUID string
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -506,6 +517,99 @@ class EnrollmentService {
     ));
 
     return true;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // DEVICE TOKEN REFRESH
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Check if device token needs refresh (expiring within 6 hours)
+  Future<bool> shouldRefreshDeviceToken() async {
+    final deviceToken = await _credentials.getDeviceToken();
+    if (deviceToken == null) return false;
+
+    final expiration = _getTokenExpiration(deviceToken);
+    if (expiration == null) return false;
+
+    final hoursRemaining = expiration.difference(DateTime.now()).inHours;
+    return hoursRemaining < 6;
+  }
+
+  /// Get device token expiration time
+  DateTime? _getTokenExpiration(String token) {
+    try {
+      // Decode JWT payload (middle part between dots)
+      final parts = token.split('.');
+      if (parts.length != 3) return null;
+
+      // Base64 decode the payload (with padding fix)
+      var payload = parts[1];
+      // Add padding if needed
+      switch (payload.length % 4) {
+        case 2:
+          payload += '==';
+          break;
+        case 3:
+          payload += '=';
+          break;
+      }
+
+      final decoded = utf8.decode(base64Url.decode(payload));
+      final claims = jsonDecode(decoded) as Map<String, dynamic>;
+
+      final exp = claims['exp'] as int?;
+      if (exp == null) return null;
+
+      return DateTime.fromMillisecondsSinceEpoch(exp * 1000);
+    } catch (e) {
+      debugPrint('Failed to decode token expiration: $e');
+      return null;
+    }
+  }
+
+  /// Refresh the device token proactively
+  ///
+  /// Should be called on app start and periodically when connected.
+  /// Returns true if refresh succeeded, false if re-enrollment is needed.
+  Future<bool> refreshDeviceToken() async {
+    final deviceToken = await _credentials.getDeviceToken();
+    if (deviceToken == null) return false;
+
+    final response = await _api.post('/api/v1/enrollment/refresh-token');
+
+    if (!response.isSuccess) {
+      if (response.statusCode == 401) {
+        // Token is invalid/expired - need re-enrollment
+        debugPrint('Device token refresh failed: unauthorized, re-enrollment needed');
+        return false;
+      }
+      debugPrint('Device token refresh failed: ${response.error}');
+      return false;
+    }
+
+    final data = response.data as Map<String, dynamic>;
+    final newToken = data['device_token'] as String?;
+
+    if (newToken != null) {
+      await _credentials.setDeviceToken(newToken);
+      await _api.setDeviceToken(newToken);
+      debugPrint('Device token refreshed successfully');
+      return true;
+    }
+
+    return false;
+  }
+
+  /// Ensure device token is valid, refreshing if needed
+  ///
+  /// Call this before making API requests to ensure token is fresh.
+  /// Returns true if token is valid (or was refreshed), false if re-enrollment needed.
+  Future<bool> ensureValidDeviceToken() async {
+    if (!await shouldRefreshDeviceToken()) {
+      return true; // Token is still valid
+    }
+
+    return refreshDeviceToken();
   }
 
   // ═══════════════════════════════════════════════════════════════════

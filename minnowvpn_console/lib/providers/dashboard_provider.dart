@@ -62,6 +62,15 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
   static const _wsReconnectDelay = Duration(seconds: 5);
   static const _pingInterval = Duration(seconds: 30);
 
+  /// Counter for generating unique event IDs
+  static int _eventIdCounter = 0;
+
+  /// Generate a unique event ID
+  String _generateEventId() {
+    _eventIdCounter++;
+    return '${DateTime.now().microsecondsSinceEpoch}_$_eventIdCounter';
+  }
+
   DashboardNotifier(this._apiService) : super(const DashboardState()) {
     _initialize();
   }
@@ -172,9 +181,9 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
           .replaceFirst('http://', 'ws://')
           .replaceFirst('https://', 'wss://');
 
-      // Include token as query parameter for WebSocket authentication
+      // Connect without token in URL (first-message auth)
       _wsChannel = WebSocketChannel.connect(
-        Uri.parse('$wsUrl/ws/dashboard?token=${Uri.encodeComponent(token)}'),
+        Uri.parse('$wsUrl/ws/dashboard'),
       );
 
       _wsSubscription = _wsChannel!.stream.listen(
@@ -183,8 +192,14 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
         onDone: _handleWebSocketClosed,
       );
 
-      state = state.copyWith(isConnected: true);
-      _startPingTimer();
+      // Send auth message as first message
+      _wsChannel!.sink.add(jsonEncode({
+        'type': 'auth',
+        'token': token,
+      }));
+
+      // Connection is not considered ready until auth_success is received
+      // (handled in _handleWebSocketMessage)
     } catch (e) {
       _scheduleReconnect();
     }
@@ -197,6 +212,20 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
       final payload = data['data'] as Map<String, dynamic>?;
 
       switch (type) {
+        case 'auth_success':
+          // Authentication successful, connection is now ready
+          state = state.copyWith(isConnected: true);
+          _startPingTimer();
+          break;
+
+        case 'auth_error':
+          // Authentication failed
+          final error = data['error'] as String? ?? 'Authentication failed';
+          state = state.copyWith(error: 'WebSocket auth failed: $error');
+          _wsChannel?.sink.close();
+          _scheduleReconnect();
+          break;
+
         case 'initial_state':
         case 'metrics_update':
           if (payload != null) {
@@ -252,7 +281,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     final clientId = event['client_id'] as String?;
 
     final activity = ActivityEvent(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: _generateEventId(),
       type: eventType == 'connected' ? 'connected' : 'disconnected',
       title: '$clientName $eventType',
       clientId: clientId,
@@ -276,7 +305,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     final message = event['message'] as String? ?? 'Unknown error';
 
     final activity = ActivityEvent(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: _generateEventId(),
       type: 'error',
       title: message,
       timestamp: DateTime.now(),
@@ -292,7 +321,7 @@ class DashboardNotifier extends StateNotifier<DashboardState> {
     final actorName = event['actor_name'] as String? ?? 'System';
 
     final activity = ActivityEvent(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: _generateEventId(),
       type: 'audit',
       title: '$actorName: $eventType',
       timestamp: DateTime.now(),

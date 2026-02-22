@@ -33,6 +33,7 @@ import 'repositories/api_key_repository.dart';
 import 'repositories/email_settings_repository.dart';
 import 'repositories/log_repository.dart';
 import 'repositories/server_config_repository.dart';
+import 'services/cleanup_service.dart';
 
 class MinnowVpnServer {
   final ServerConfig config;
@@ -44,6 +45,7 @@ class MinnowVpnServer {
   WebSocketRoutes? _wsRoutes;
   EmailService? _emailService;
   EmailQueueService? _emailQueueService;
+  CleanupService? _cleanupService;
 
   MinnowVpnServer(this.config);
 
@@ -55,6 +57,7 @@ class MinnowVpnServer {
       database: config.dbName,
       username: config.dbUser,
       password: config.dbPassword,
+      sslEnabled: config.dbSslEnabled,
     );
 
     // Run migrations
@@ -68,6 +71,11 @@ class MinnowVpnServer {
     final logRepo = LogRepository(_database!);
     final serverConfigRepo = ServerConfigRepository(_database!);
 
+    // Initialize cleanup service for log retention
+    _cleanupService = CleanupService(_database!);
+    _cleanupService!.startScheduledCleanup();
+    _log.info('Cleanup service started');
+
     // Initialize services
     final keyService = KeyService(encryptionKey: config.encryptionKey);
     final configGenerator = ConfigGeneratorService();
@@ -80,8 +88,8 @@ class MinnowVpnServer {
       serverDomain: config.serverDomain,
     );
 
-    // Initialize SSO manager
-    final ssoManager = SSOManager(_database!);
+    // Initialize SSO manager with key service for secret encryption
+    final ssoManager = SSOManager(_database!, keyService: keyService);
     await ssoManager.init();
     _log.info('SSO manager initialized');
 
@@ -127,13 +135,18 @@ class MinnowVpnServer {
     _log.info('WebSocket routes initialized');
 
     // Initialize middleware
-    final authMiddleware = AuthMiddleware(config.jwtSecret, adminRepo, apiKeyRepo: apiKeyRepo);
+    final authMiddleware = AuthMiddleware(
+      config.jwtSecret,
+      adminRepo,
+      apiKeyRepo: apiKeyRepo,
+      acceptLegacyApiPrefix: config.acceptLegacyApiPrefix,
+    );
 
     // Set up routes
     final router = Router();
 
-    // Health check (no auth)
-    final healthRoutes = HealthRoutes();
+    // Health check (no auth) - with DB and Redis for readiness checks
+    final healthRoutes = HealthRoutes(database: _database, redis: _redis);
     router.mount('/api/v1/health', healthRoutes.router.call);
 
     // Auth routes (no auth for login)
@@ -143,6 +156,7 @@ class MinnowVpnServer {
       logRepo,
       serverConfigRepo: serverConfigRepo,
       keyService: keyService,
+      redis: _redis,
     );
     router.mount('/api/v1/auth', authRoutes.router.call);
 
@@ -203,6 +217,7 @@ class MinnowVpnServer {
       redis: _redis,
       jwtSecret: config.jwtSecret,
       clientRepo: clientRepo,
+      enableTokenExpiration: config.enableTokenExpiration,
     );
     router.mount('/api/v1/enrollment', enrollmentRoutes.router.call);
 
@@ -269,6 +284,7 @@ class MinnowVpnServer {
   }
 
   Future<void> stop() async {
+    _cleanupService?.dispose();
     _emailQueueService?.stopProcessor();
     _wsRoutes?.dispose();
     await _redis?.close();

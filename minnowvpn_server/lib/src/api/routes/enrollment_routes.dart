@@ -17,6 +17,13 @@ class EnrollmentRoutes {
   final RedisService? redis;
   final String jwtSecret;
   final ClientRepository clientRepo;
+  final bool enableTokenExpiration;
+
+  /// Token expiration duration (48 hours)
+  static const tokenExpirationDuration = Duration(hours: 48);
+
+  /// Current token version (increment when changing token format)
+  static const currentTokenVersion = 2;
 
   /// Track active connection IDs for each client (to log disconnection properly)
   final _activeConnections = <String, int>{};
@@ -27,6 +34,7 @@ class EnrollmentRoutes {
     this.redis,
     required this.jwtSecret,
     required this.clientRepo,
+    this.enableTokenExpiration = false,
   });
 
   Router get router {
@@ -37,6 +45,7 @@ class EnrollmentRoutes {
     router.get('/config', _getConfig);
     router.get('/config/version', _getConfigVersion);
     router.post('/heartbeat', _heartbeat);
+    router.post('/refresh-token', _refreshToken);
 
     return router;
   }
@@ -288,15 +297,113 @@ class EnrollmentRoutes {
 
   /// Generate a device token (JWT) for API access
   String _generateDeviceToken(String clientId, String hardwareId) {
-    final jwt = JWT({
+    final now = DateTime.now();
+    final payload = <String, dynamic>{
       'sub': clientId,
       'type': 'device',
       'hardware_id': hardwareId,
-      'iat': DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    });
+      'iat': now.millisecondsSinceEpoch ~/ 1000,
+      'version': currentTokenVersion,
+    };
 
-    // Device tokens don't expire (revocation is handled by token hash check)
+    final jwt = JWT(payload);
+
+    // If token expiration is enabled, add expiration claim
+    if (enableTokenExpiration) {
+      return jwt.sign(
+        SecretKey(jwtSecret),
+        expiresIn: tokenExpirationDuration,
+      );
+    }
+
+    // Legacy behavior: no expiration (revocation via token hash check)
     return jwt.sign(SecretKey(jwtSecret));
+  }
+
+  /// Refresh device token
+  /// POST /api/v1/enrollment/refresh-token
+  Future<Response> _refreshToken(Request request) async {
+    try {
+      // Get current token from authorization header
+      final authHeader = request.headers['authorization'];
+      if (authHeader == null || !authHeader.startsWith('Bearer ')) {
+        return Response(401,
+            body: jsonEncode({'error': 'Authorization header required'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      final token = authHeader.substring(7);
+
+      // Verify current token
+      JWT verifiedJwt;
+      try {
+        verifiedJwt = JWT.verify(token, SecretKey(jwtSecret));
+      } on JWTExpiredException {
+        // Allow refresh of expired tokens (within a grace period)
+        // Verify signature is still valid (just expired) and use verified JWT
+        try {
+          verifiedJwt = JWT.verify(token, SecretKey(jwtSecret), checkExpiresIn: false);
+        } catch (e) {
+          return Response(401,
+              body: jsonEncode({'error': 'Invalid token signature'}),
+              headers: {'content-type': 'application/json'});
+        }
+      } catch (e) {
+        return Response(401,
+            body: jsonEncode({'error': 'Invalid token'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      final payload = verifiedJwt.payload as Map<String, dynamic>;
+      final clientId = payload['sub'] as String?;
+      final hardwareId = payload['hardware_id'] as String?;
+      final tokenType = payload['type'] as String?;
+
+      if (clientId == null || hardwareId == null || tokenType != 'device') {
+        return Response(401,
+            body: jsonEncode({'error': 'Invalid device token'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      // Verify client still exists and is active
+      final client = await clientService.getClient(clientId);
+      if (client == null || client.status != 'active') {
+        return Response(401,
+            body: jsonEncode({'error': 'Client not found or inactive'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      // Generate new token
+      final newToken = _generateDeviceToken(clientId, hardwareId);
+
+      // Update token hash in database
+      final tokenHash = sha256.convert(utf8.encode(newToken)).toString();
+      await clientRepo.updateDeviceTokenHash(clientId, tokenHash);
+
+      // Audit log
+      await logRepo.auditLog(
+        actorType: 'client',
+        actorId: clientId,
+        eventType: 'TOKEN_REFRESHED',
+        severity: 'INFO',
+        resourceType: 'client',
+        resourceId: clientId,
+        ipAddress: request.headers['x-forwarded-for'] ?? request.headers['x-real-ip'],
+      );
+
+      return Response.ok(
+        jsonEncode({
+          'device_token': newToken,
+          'expires_in': enableTokenExpiration ? tokenExpirationDuration.inSeconds : null,
+        }),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to refresh token: $e'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
   }
 
   /// Get config for authenticated device

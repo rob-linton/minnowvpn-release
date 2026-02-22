@@ -12,9 +12,22 @@ class AuthMiddleware {
   final String jwtSecret;
   final AdminRepository adminRepo;
   final ApiKeyRepository? apiKeyRepo;
+  final bool acceptLegacyApiPrefix;
   final _log = Logger('AuthMiddleware');
 
-  AuthMiddleware(this.jwtSecret, this.adminRepo, {this.apiKeyRepo});
+  AuthMiddleware(
+    this.jwtSecret,
+    this.adminRepo, {
+    this.apiKeyRepo,
+    this.acceptLegacyApiPrefix = true,
+  });
+
+  /// Check if the authorization header contains an API key
+  bool _isApiKeyAuth(String authHeader) {
+    if (!authHeader.startsWith('Bearer ')) return false;
+    final token = authHeader.substring(7);
+    return ApiKeyRepository.hasValidPrefix(token, acceptLegacy: acceptLegacyApiPrefix);
+  }
 
   /// Require admin authentication (supports JWT and API keys)
   Middleware requireAdmin() {
@@ -28,8 +41,8 @@ class AuthMiddleware {
               headers: {'content-type': 'application/json'});
         }
 
-        // Check for API key (starts with sg_live_)
-        if (authHeader.startsWith('Bearer sg_live_') && apiKeyRepo != null) {
+        // Check for API key (supports both minnowvpn_ and legacy sg_live_ prefixes)
+        if (apiKeyRepo != null && _isApiKeyAuth(authHeader)) {
           final apiKey = authHeader.substring(7); // Remove "Bearer "
           return _handleApiKeyAuth(request, apiKey, innerHandler);
         }

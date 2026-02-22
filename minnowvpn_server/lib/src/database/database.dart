@@ -1,14 +1,20 @@
+import 'package:logging/logging.dart';
 import 'package:postgres/postgres.dart';
 
-/// Database connection manager for PostgreSQL
+/// Database connection pool manager for PostgreSQL
 class Database {
   final String host;
   final int port;
   final String database;
   final String username;
   final String password;
+  final bool sslEnabled;
 
-  Connection? _connection;
+  /// Maximum connections in pool
+  final int maxConnections;
+
+  Pool? _pool;
+  final _log = Logger('Database');
 
   Database({
     required this.host,
@@ -16,45 +22,60 @@ class Database {
     required this.database,
     required this.username,
     required this.password,
+    this.sslEnabled = false,
+    this.maxConnections = 10,
   });
 
-  /// Get active connection, creating one if needed
-  Future<Connection> get connection async {
-    if (_connection == null || !_connection!.isOpen) {
-      _connection = await Connection.open(
-        Endpoint(
-          host: host,
-          port: port,
-          database: database,
-          username: username,
-          password: password,
-        ),
-        settings: ConnectionSettings(
-          sslMode: SslMode.disable, // Use SslMode.require for production
+  /// Get the connection pool, creating it if needed
+  Future<Pool> get pool async {
+    if (_pool == null) {
+      _pool = Pool.withEndpoints(
+        [
+          Endpoint(
+            host: host,
+            port: port,
+            database: database,
+            username: username,
+            password: password,
+          ),
+        ],
+        settings: PoolSettings(
+          maxConnectionCount: maxConnections,
+          // Close idle connections after 30 minutes
+          maxConnectionAge: const Duration(minutes: 30),
+          sslMode: sslEnabled ? SslMode.require : SslMode.disable,
         ),
       );
+      _log.info('Database pool initialized (max connections: $maxConnections)');
     }
-    return _connection!;
+    return _pool!;
   }
 
-  /// Execute a query with parameters
+  /// Execute a query with parameters using a pooled connection
   Future<Result> execute(String sql, [Map<String, dynamic>? parameters]) async {
-    final conn = await connection;
-    return conn.execute(Sql.named(sql), parameters: parameters ?? {});
+    final p = await pool;
+    return p.execute(Sql.named(sql), parameters: parameters ?? {});
   }
 
-  /// Close the connection
+  /// Run a function within a transaction
+  Future<T> runTx<T>(Future<T> Function(TxSession tx) fn) async {
+    final p = await pool;
+    return p.runTx(fn);
+  }
+
+  /// Close the connection pool
   Future<void> close() async {
-    await _connection?.close();
-    _connection = null;
+    await _pool?.close();
+    _pool = null;
+    _log.info('Database pool closed');
   }
 
   /// Run database migrations
   Future<void> migrate() async {
-    final conn = await connection;
+    final p = await pool;
 
     // Create migrations table if not exists
-    await conn.execute('''
+    await p.execute('''
       CREATE TABLE IF NOT EXISTS _migrations (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL UNIQUE,
@@ -63,13 +84,13 @@ class Database {
     ''');
 
     // Get applied migrations
-    final applied = await conn.execute('SELECT name FROM _migrations');
+    final applied = await p.execute('SELECT name FROM _migrations');
     final appliedNames = applied.map((r) => r[0] as String).toSet();
 
     // Run pending migrations
     for (final migration in _migrations) {
       if (!appliedNames.contains(migration.name)) {
-        print('Applying migration: ${migration.name}');
+        _log.info('Applying migration: ${migration.name}');
 
         // Split SQL by semicolons followed by newline (to avoid splitting in strings)
         // and filter out empty statements and pure comment lines
@@ -82,11 +103,11 @@ class Database {
               .join('\n')
               .trim();
           if (lines.isNotEmpty) {
-            await conn.execute(lines);
+            await p.execute(lines);
           }
         }
 
-        await conn.execute(
+        await p.execute(
           Sql.named('INSERT INTO _migrations (name) VALUES (@name)'),
           parameters: {'name': migration.name},
         );
@@ -344,5 +365,55 @@ const _migrations = <_Migration>[
     -- Add index for severity filtering
     CREATE INDEX IF NOT EXISTS idx_audit_log_severity ON audit_log(severity);
     CREATE INDEX IF NOT EXISTS idx_audit_log_severity_timestamp ON audit_log(severity, timestamp DESC);
+  '''),
+
+  _Migration('009_sso_encrypt_client_secret', '''
+    -- Add encrypted client secret column
+    -- The plaintext client_secret column is kept temporarily for migration
+    -- but new secrets will only be stored in client_secret_enc
+    ALTER TABLE sso_configs ADD COLUMN IF NOT EXISTS client_secret_enc TEXT;
+
+    -- Note: Migration of existing plaintext secrets to encrypted format
+    -- must be done at application startup with access to the encryption key.
+    -- The application will read client_secret if client_secret_enc is null,
+    -- and will encrypt and store to client_secret_enc on next config save.
+  '''),
+
+  _Migration('010_add_performance_indexes', '''
+    -- Performance indexes for common query patterns
+    -- NOTE: For large production databases, run these manually with CONCURRENTLY:
+    --   CREATE INDEX CONCURRENTLY idx_name ON table(columns);
+    -- CONCURRENTLY cannot be used inside a transaction block.
+
+    -- Audit log: queries by actor and timestamp
+    CREATE INDEX IF NOT EXISTS idx_audit_log_actor_timestamp
+      ON audit_log(actor_id, timestamp DESC);
+
+    -- Audit log: queries by resource
+    CREATE INDEX IF NOT EXISTS idx_audit_log_resource
+      ON audit_log(resource_type, resource_id);
+
+    -- Enrollment codes: lookup by client with expiry filtering
+    CREATE INDEX IF NOT EXISTS idx_enrollment_codes_client_expires
+      ON enrollment_codes(client_id, expires_at)
+      WHERE redeemed_at IS NULL;
+
+    -- Connection log: queries by client and connection time
+    CREATE INDEX IF NOT EXISTS idx_connection_log_client_connected
+      ON connection_log(client_id, connected_at DESC);
+
+    -- Clients: filtering by status with creation date ordering
+    CREATE INDEX IF NOT EXISTS idx_clients_status_created
+      ON clients(status, created_at DESC);
+
+    -- Clients: lookups by user email for SSO
+    CREATE INDEX IF NOT EXISTS idx_clients_user_email
+      ON clients(user_email)
+      WHERE user_email IS NOT NULL;
+
+    -- API keys: active key lookups by expiry
+    CREATE INDEX IF NOT EXISTS idx_api_keys_active_expires
+      ON api_keys(is_active, expires_at)
+      WHERE is_active = true;
   '''),
 ];

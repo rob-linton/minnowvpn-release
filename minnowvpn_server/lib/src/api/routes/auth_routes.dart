@@ -2,13 +2,16 @@ import 'dart:convert';
 
 import 'package:bcrypt/bcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../repositories/admin_repository.dart';
 import '../../repositories/log_repository.dart';
 import '../../repositories/server_config_repository.dart';
 import '../../services/key_service.dart';
+import '../../services/redis_service.dart';
 
 /// Authentication routes
 class AuthRoutes {
@@ -17,6 +20,10 @@ class AuthRoutes {
   final ServerConfigRepository serverConfigRepo;
   final KeyService keyService;
   final String jwtSecret;
+  final RedisService? redis;
+
+  final _log = Logger('AuthRoutes');
+  final _uuid = const Uuid();
 
   AuthRoutes(
     this.adminRepo,
@@ -24,6 +31,7 @@ class AuthRoutes {
     this.logRepo, {
     required this.serverConfigRepo,
     required this.keyService,
+    this.redis,
   });
 
   Router get router {
@@ -150,6 +158,39 @@ class AuthRoutes {
 
   Future<Response> _login(Request request) async {
     try {
+      // Rate limiting: 5 attempts per minute per IP
+      final ip = request.headers['x-forwarded-for'] ??
+          request.headers['x-real-ip'] ??
+          'unknown';
+
+      if (redis != null && redis!.isConnected) {
+        final rateLimitKey = 'ratelimit:login:${ip.replaceAll(RegExp(r'[^a-zA-Z0-9.:]'), '_')}';
+        final rateLimit = await redis!.checkRateLimit(
+          key: rateLimitKey,
+          maxRequests: 5,
+          windowSeconds: 60,
+        );
+
+        if (!rateLimit.allowed) {
+          await logRepo.auditLog(
+            actorType: 'system',
+            eventType: 'LOGIN_RATE_LIMITED',
+            severity: 'WARNING',
+            details: {'ip': ip, 'retry_after': rateLimit.resetSeconds},
+            ipAddress: ip,
+          );
+          return Response(429,
+              body: jsonEncode({
+                'error': 'Too many login attempts. Please try again later.',
+                'retry_after': rateLimit.resetSeconds,
+              }),
+              headers: {
+                'content-type': 'application/json',
+                'retry-after': rateLimit.resetSeconds.toString(),
+              });
+        }
+      }
+
       final body = await request.readAsString();
       final data = jsonDecode(body) as Map<String, dynamic>;
 
@@ -238,17 +279,103 @@ class AuthRoutes {
   }
 
   Future<Response> _logout(Request request) async {
-    // TODO: Implement token blacklist in Redis for proper logout
-    // Implementation steps:
-    // 1. Extract refresh token from request body
-    // 2. Add token to Redis blacklist set with TTL matching token expiry
-    //    Key: 'token:blacklist' or 'token:blacklist:<jti>' with TTL
-    // 3. In _refresh(), check if token is blacklisted before issuing new tokens
-    // 4. Consider storing JTI (JWT ID) claims for more efficient blacklisting
-    return Response.ok(
-      jsonEncode({'message': 'Logged out successfully'}),
-      headers: {'content-type': 'application/json'},
-    );
+    try {
+      final body = await request.readAsString();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+
+      final refreshToken = data['refresh_token'] as String?;
+      final accessToken = data['access_token'] as String?;
+
+      // Blacklist tokens if Redis is available
+      if (redis != null) {
+        try {
+          // Blacklist refresh token
+          if (refreshToken != null) {
+            await _blacklistToken(refreshToken);
+          }
+
+          // Blacklist access token
+          if (accessToken != null) {
+            await _blacklistToken(accessToken);
+          }
+        } catch (e) {
+          // Log error but don't fail logout - fail open for availability
+          _log.warning('Failed to blacklist tokens in Redis: $e');
+        }
+      }
+
+      return Response.ok(
+        jsonEncode({'message': 'Logged out successfully'}),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      // Even on error, return success - logout should not fail
+      return Response.ok(
+        jsonEncode({'message': 'Logged out successfully'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
+  }
+
+  /// Add a token to the Redis blacklist
+  Future<void> _blacklistToken(String token) async {
+    if (redis == null || !redis!.isConnected) return;
+
+    try {
+      // Decode token to get JTI and expiry
+      final jwt = JWT.decode(token);
+      final payload = jwt.payload as Map<String, dynamic>;
+      final jti = payload['jti'] as String?;
+      final exp = payload['exp'] as int?;
+
+      if (jti == null) {
+        // Legacy token without JTI - use hash of token as key
+        final tokenHash = token.hashCode.toRadixString(16);
+        // Default TTL of 7 days (max refresh token lifetime)
+        await redis!.sendCommand(['SET', 'token:blacklist:$tokenHash', '1', 'EX', '604800']);
+        return;
+      }
+
+      // Calculate remaining TTL in seconds
+      final expiryTime = exp != null
+          ? DateTime.fromMillisecondsSinceEpoch(exp * 1000)
+          : DateTime.now().add(const Duration(days: 7));
+      final ttlSeconds = expiryTime.difference(DateTime.now()).inSeconds;
+
+      if (ttlSeconds <= 0) {
+        // Token already expired, no need to blacklist
+        return;
+      }
+
+      await redis!.sendCommand(['SET', 'token:blacklist:$jti', '1', 'EX', ttlSeconds.toString()]);
+    } catch (e) {
+      _log.warning('Failed to blacklist token: $e');
+    }
+  }
+
+  /// Check if a token is blacklisted
+  Future<bool> _isTokenBlacklisted(String token) async {
+    if (redis == null || !redis!.isConnected) return false;
+
+    try {
+      final jwt = JWT.decode(token);
+      final payload = jwt.payload as Map<String, dynamic>;
+      final jti = payload['jti'] as String?;
+
+      if (jti == null) {
+        // Legacy token - check by hash
+        final tokenHash = token.hashCode.toRadixString(16);
+        final result = await redis!.sendCommand(['GET', 'token:blacklist:$tokenHash']);
+        return result != null;
+      }
+
+      final result = await redis!.sendCommand(['GET', 'token:blacklist:$jti']);
+      return result != null;
+    } catch (e) {
+      // Log error but fail open for availability
+      _log.warning('Failed to check token blacklist: $e');
+      return false;
+    }
   }
 
   Future<Response> _refresh(Request request) async {
@@ -274,6 +401,13 @@ class AuthRoutes {
               headers: {'content-type': 'application/json'});
         }
 
+        // Check if token is blacklisted (logout was called)
+        if (await _isTokenBlacklisted(refreshToken)) {
+          return Response(401,
+              body: jsonEncode({'error': 'Token has been revoked'}),
+              headers: {'content-type': 'application/json'});
+        }
+
         final adminId = payload['sub'] as String;
 
         // Get admin details
@@ -283,6 +417,9 @@ class AuthRoutes {
               body: jsonEncode({'error': 'User not found or disabled'}),
               headers: {'content-type': 'application/json'});
         }
+
+        // Blacklist the old refresh token (token rotation)
+        await _blacklistToken(refreshToken);
 
         // Generate new tokens
         final newAccessToken = _generateAccessToken(admin.id, admin.email, admin.role);
@@ -320,6 +457,7 @@ class AuthRoutes {
       'email': email,
       'role': role,
       'type': 'access',
+      'jti': _uuid.v4(), // JWT ID for blacklisting
     });
 
     return jwt.sign(
@@ -332,6 +470,7 @@ class AuthRoutes {
     final jwt = JWT({
       'sub': adminId,
       'type': 'refresh',
+      'jti': _uuid.v4(), // JWT ID for blacklisting
     });
 
     return jwt.sign(

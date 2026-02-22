@@ -56,15 +56,16 @@ fi
 DAEMON_PID=$!
 echo "  Daemon started (PID: $DAEMON_PID)"
 
-# Wait for socket to be available
-echo "  Waiting for daemon socket..."
+# Wait for HTTP API to be available
+echo "  Waiting for daemon API..."
 for i in {1..10}; do
-    if [ -S /var/run/minnowvpn.sock ]; then
-        echo -e "  ${GREEN}Socket ready${NC}"
+    # Check if port is responding (curl exit 0 means connection successful)
+    if curl -s -o /dev/null http://127.0.0.1:51820/api/v1/health 2>/dev/null; then
+        echo -e "  ${GREEN}API ready${NC}"
         break
     fi
     if [ $i -eq 10 ]; then
-        echo -e "${RED}Error: Daemon socket not available after 10 seconds${NC}"
+        echo -e "${RED}Error: Daemon API not available after 10 seconds${NC}"
         exit 1
     fi
     sleep 1

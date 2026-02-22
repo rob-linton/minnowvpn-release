@@ -12,6 +12,19 @@ import '../../services/redis_service.dart';
 import '../../repositories/client_repository.dart';
 import '../../repositories/log_repository.dart';
 
+/// Tracks authentication state for a WebSocket connection
+class _AuthenticatedClient {
+  final WebSocketChannel channel;
+  final String adminId;
+  final String email;
+
+  _AuthenticatedClient({
+    required this.channel,
+    required this.adminId,
+    required this.email,
+  });
+}
+
 /// WebSocket routes for real-time dashboard updates
 class WebSocketRoutes {
   final RedisService redis;
@@ -20,7 +33,15 @@ class WebSocketRoutes {
   final String jwtSecret;
   final _log = Logger('WebSocketRoutes');
 
-  final _dashboardClients = <WebSocketChannel>[];
+  /// Authenticated dashboard clients
+  final _dashboardClients = <_AuthenticatedClient>[];
+
+  /// Pending connections awaiting authentication (with timeout)
+  final _pendingConnections = <WebSocketChannel, Timer>{};
+
+  /// Auth timeout duration
+  static const _authTimeout = Duration(seconds: 10);
+
   Timer? _metricsTimer;
 
   WebSocketRoutes({
@@ -37,69 +58,66 @@ class WebSocketRoutes {
   Router get router {
     final router = Router();
 
-    // Dashboard real-time updates (requires token query param)
-    router.get('/dashboard', _authenticatedDashboardHandler);
+    // Dashboard real-time updates
+    // Authentication happens via first message (not URL param)
+    router.get('/dashboard', _dashboardHandler);
 
     return router;
   }
 
-  /// Authenticate WebSocket connection via token query parameter
-  Future<Response> _authenticatedDashboardHandler(Request request) async {
-    // WebSocket connections can't use Authorization header during upgrade,
-    // so we accept token as a query parameter
-    final token = request.url.queryParameters['token'];
+  /// WebSocket handler - connection is unauthenticated until first message
+  Handler get _dashboardHandler => webSocketHandler(_handleNewConnection);
 
-    if (token == null || token.isEmpty) {
-      return Response(401,
-          body: jsonEncode({'error': 'Missing token parameter'}),
-          headers: {'content-type': 'application/json'});
-    }
+  void _handleNewConnection(WebSocketChannel webSocket) {
+    _log.info('New WebSocket connection, awaiting authentication...');
 
-    try {
-      // Verify JWT token
-      JWT.verify(token, SecretKey(jwtSecret));
-      // Token is valid, upgrade to WebSocket
-      return dashboardHandler(request);
-    } on JWTExpiredException {
-      return Response(401,
-          body: jsonEncode({'error': 'Token expired'}),
-          headers: {'content-type': 'application/json'});
-    } on JWTException catch (e) {
-      return Response(401,
-          body: jsonEncode({'error': 'Invalid token: ${e.message}'}),
-          headers: {'content-type': 'application/json'});
-    }
-  }
+    // Set up auth timeout - close connection if no auth within timeout
+    final timeoutTimer = Timer(_authTimeout, () {
+      _log.warning('WebSocket auth timeout, closing connection');
+      _pendingConnections.remove(webSocket);
+      webSocket.sink.add(jsonEncode({
+        'type': 'auth_error',
+        'error': 'Authentication timeout',
+      }));
+      webSocket.sink.close();
+    });
 
-  /// WebSocket handler for dashboard streaming
-  Handler get dashboardHandler => webSocketHandler(_handleDashboardConnection);
+    _pendingConnections[webSocket] = timeoutTimer;
 
-  void _handleDashboardConnection(WebSocketChannel webSocket) {
-    _log.info('Dashboard WebSocket client connected');
-    _dashboardClients.add(webSocket);
-
-    // Send initial state
-    _sendInitialState(webSocket);
-
-    // Listen for client messages (ping/pong, subscriptions)
+    // Listen for messages
     webSocket.stream.listen(
-      (message) => _handleClientMessage(webSocket, message),
+      (message) => _handleMessage(webSocket, message),
       onDone: () {
-        _log.info('Dashboard WebSocket client disconnected');
-        _dashboardClients.remove(webSocket);
+        _log.info('WebSocket client disconnected');
+        _removeClient(webSocket);
       },
       onError: (error) {
-        _log.warning('Dashboard WebSocket error: $error');
-        _dashboardClients.remove(webSocket);
+        _log.warning('WebSocket error: $error');
+        _removeClient(webSocket);
       },
     );
   }
 
-  void _handleClientMessage(WebSocketChannel webSocket, dynamic message) {
+  void _handleMessage(WebSocketChannel webSocket, dynamic message) {
     try {
       final data = jsonDecode(message as String) as Map<String, dynamic>;
       final type = data['type'] as String?;
 
+      // Check if this is an unauthenticated connection waiting for auth
+      if (_pendingConnections.containsKey(webSocket)) {
+        if (type == 'auth') {
+          _handleAuthMessage(webSocket, data);
+        } else {
+          // Non-auth message on unauthenticated connection
+          webSocket.sink.add(jsonEncode({
+            'type': 'auth_error',
+            'error': 'Authentication required. Send auth message first.',
+          }));
+        }
+        return;
+      }
+
+      // Authenticated connection - handle normal messages
       switch (type) {
         case 'ping':
           webSocket.sink.add(jsonEncode({'type': 'pong'}));
@@ -111,6 +129,75 @@ class WebSocketRoutes {
     } catch (e) {
       _log.warning('Failed to handle client message: $e');
     }
+  }
+
+  void _handleAuthMessage(WebSocketChannel webSocket, Map<String, dynamic> data) {
+    final token = data['token'] as String?;
+
+    if (token == null || token.isEmpty) {
+      webSocket.sink.add(jsonEncode({
+        'type': 'auth_error',
+        'error': 'Missing token in auth message',
+      }));
+      return;
+    }
+
+    try {
+      // Verify JWT token
+      final jwt = JWT.verify(token, SecretKey(jwtSecret));
+      final payload = jwt.payload as Map<String, dynamic>;
+
+      // Ensure it's an access token (not refresh token)
+      if (payload['type'] != 'access') {
+        webSocket.sink.add(jsonEncode({
+          'type': 'auth_error',
+          'error': 'Invalid token type',
+        }));
+        return;
+      }
+
+      final adminId = payload['sub'] as String;
+      final email = payload['email'] as String? ?? 'unknown';
+
+      // Cancel auth timeout
+      _pendingConnections.remove(webSocket)?.cancel();
+
+      // Add to authenticated clients
+      _dashboardClients.add(_AuthenticatedClient(
+        channel: webSocket,
+        adminId: adminId,
+        email: email,
+      ));
+
+      _log.info('WebSocket authenticated: $email');
+
+      // Send auth success
+      webSocket.sink.add(jsonEncode({
+        'type': 'auth_success',
+        'user': {'id': adminId, 'email': email},
+      }));
+
+      // Send initial state
+      _sendInitialState(webSocket);
+    } on JWTExpiredException {
+      webSocket.sink.add(jsonEncode({
+        'type': 'auth_error',
+        'error': 'Token expired',
+      }));
+    } on JWTException catch (e) {
+      webSocket.sink.add(jsonEncode({
+        'type': 'auth_error',
+        'error': 'Invalid token: ${e.message}',
+      }));
+    }
+  }
+
+  void _removeClient(WebSocketChannel webSocket) {
+    // Remove from pending if present
+    _pendingConnections.remove(webSocket)?.cancel();
+
+    // Remove from authenticated clients
+    _dashboardClients.removeWhere((c) => c.channel == webSocket);
   }
 
   Future<void> _sendInitialState(WebSocketChannel webSocket) async {
@@ -208,11 +295,11 @@ class WebSocketRoutes {
 
   void _broadcastToDashboard(Map<String, dynamic> message) {
     final json = jsonEncode(message);
-    final deadClients = <WebSocketChannel>[];
+    final deadClients = <_AuthenticatedClient>[];
 
     for (final client in _dashboardClients) {
       try {
-        client.sink.add(json);
+        client.channel.sink.add(json);
       } catch (e) {
         deadClients.add(client);
       }
@@ -246,8 +333,17 @@ class WebSocketRoutes {
 
   void dispose() {
     _metricsTimer?.cancel();
+
+    // Close pending connections
+    for (final entry in _pendingConnections.entries) {
+      entry.value.cancel();
+      entry.key.sink.close();
+    }
+    _pendingConnections.clear();
+
+    // Close authenticated clients
     for (final client in _dashboardClients) {
-      client.sink.close();
+      client.channel.sink.close();
     }
     _dashboardClients.clear();
   }

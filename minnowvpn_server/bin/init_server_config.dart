@@ -16,6 +16,7 @@ Future<void> main() async {
     database: env['DB_NAME'] ?? 'minnowvpn',
     username: env['DB_USER'] ?? 'postgres',
     password: env['DB_PASSWORD'] ?? '',
+    sslEnabled: (env['DB_SSL_MODE'] ?? 'disable') == 'require',
   );
 
   // Check if already configured

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -16,9 +18,11 @@ class ClientsScreen extends ConsumerStatefulWidget {
 class _ClientsScreenState extends ConsumerState<ClientsScreen> {
   final _searchController = TextEditingController();
   String _statusFilter = 'all';
+  Timer? _debounceTimer;
 
   @override
   void dispose() {
+    _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -55,7 +59,11 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                       prefixIcon: Icon(Icons.search),
                     ),
                     onChanged: (value) {
-                      ref.read(clientsProvider.notifier).search(value);
+                      // Debounce search to prevent excessive API calls
+                      _debounceTimer?.cancel();
+                      _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+                        ref.read(clientsProvider.notifier).search(value);
+                      });
                     },
                   ),
                 ),
@@ -164,31 +172,41 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  icon: const Icon(Icons.edit_outlined, size: 18),
                                   tooltip: 'Edit',
+                                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
                                   onPressed: () => _showEditClientDialog(context, client),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.download, size: 20),
+                                  icon: const Icon(Icons.download, size: 18),
                                   tooltip: 'Download Config',
+                                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
                                   onPressed: () => _downloadConfig(client.id),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.qr_code, size: 20),
+                                  icon: const Icon(Icons.qr_code, size: 18),
                                   tooltip: 'Show QR Code',
+                                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
                                   onPressed: () => _showQrCode(context, client.id),
                                 ),
                                 IconButton(
                                   icon: Icon(
                                     client.status == 'active' ? Icons.block : Icons.check_circle,
-                                    size: 20,
+                                    size: 18,
                                   ),
                                   tooltip: client.status == 'active' ? 'Disable' : 'Enable',
+                                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
                                   onPressed: () => _toggleClientStatus(client),
                                 ),
                                 IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 20),
+                                  icon: const Icon(Icons.delete_outline, size: 18),
                                   tooltip: 'Delete',
+                                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                  padding: EdgeInsets.zero,
                                   onPressed: () => _confirmDelete(context, client),
                                 ),
                               ],

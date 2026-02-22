@@ -67,6 +67,23 @@ Future<void> main(List<String> args) async {
   final host = results['host'] as String;
   final port = int.parse(results['port'] as String);
 
+  // Validate JWT secret in production
+  final jwtSecret = env['JWT_SECRET'] ?? '';
+  final environment = env['ENVIRONMENT'] ?? 'development';
+  final isDevelopment = environment == 'development';
+
+  if (jwtSecret.isEmpty) {
+    if (isDevelopment) {
+      log.warning(
+          'JWT_SECRET not set. Using insecure default for development only.');
+    } else {
+      log.severe(
+          'JWT_SECRET environment variable is required in production. '
+          'Generate with: openssl rand -base64 32');
+      exit(1);
+    }
+  }
+
   final config = ServerConfig(
     host: host,
     port: port,
@@ -75,12 +92,18 @@ Future<void> main(List<String> args) async {
     dbName: env['DB_NAME'] ?? 'minnowvpn',
     dbUser: env['DB_USER'] ?? 'postgres',
     dbPassword: env['DB_PASSWORD'] ?? '',
+    dbSslEnabled: (env['DB_SSL_MODE'] ?? 'disable') == 'require',
     redisHost: env['REDIS_HOST'] ?? 'localhost',
     redisPort: int.parse(env['REDIS_PORT'] ?? '6379'),
-    jwtSecret: env['JWT_SECRET'] ?? 'development-secret-change-in-production',
+    jwtSecret: jwtSecret.isNotEmpty
+        ? jwtSecret
+        : 'insecure-development-secret-do-not-use-in-production',
     encryptionKey: env['ENCRYPTION_KEY'],
     corsOrigins: env['CORS_ORIGINS']?.split(',') ?? ['http://localhost:3000'],
     serverDomain: env['SERVER_DOMAIN'] ?? 'localhost:8080',
+    // Feature flags
+    enableTokenExpiration: (env['ENABLE_TOKEN_EXPIRATION'] ?? 'false') == 'true',
+    acceptLegacyApiPrefix: (env['ACCEPT_LEGACY_API_PREFIX'] ?? 'true') == 'true',
   );
 
   log.info('Starting MinnowVPN API Server...');

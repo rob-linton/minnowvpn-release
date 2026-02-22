@@ -175,7 +175,8 @@ class DeviceAuthResponse {
 class SSOConfig {
   final String providerId;
   final String clientId;
-  final String? clientSecret;
+  final String? clientSecret; // Decrypted secret (not stored)
+  final String? clientSecretEnc; // Encrypted secret (stored in DB)
   final String? tenantId; // For Azure AD
   final String? domain; // For Okta
   final List<String> scopes;
@@ -186,6 +187,7 @@ class SSOConfig {
     required this.providerId,
     required this.clientId,
     this.clientSecret,
+    this.clientSecretEnc,
     this.tenantId,
     this.domain,
     this.scopes = const ['openid', 'profile', 'email'],
@@ -193,11 +195,14 @@ class SSOConfig {
     this.metadata,
   });
 
+  /// Create from database row (reads encrypted secret)
   factory SSOConfig.fromJson(Map<String, dynamic> json) {
     return SSOConfig(
       providerId: json['provider_id'] as String,
       clientId: json['client_id'] as String,
+      // Legacy support: read plaintext secret if encrypted not available
       clientSecret: json['client_secret'] as String?,
+      clientSecretEnc: json['client_secret_enc'] as String?,
       tenantId: json['tenant_id'] as String?,
       domain: json['domain'] as String?,
       scopes: (json['scopes'] as List<dynamic>?)?.cast<String>() ??
@@ -207,10 +212,25 @@ class SSOConfig {
     );
   }
 
+  /// Create a copy with decrypted secret for runtime use
+  SSOConfig copyWithDecryptedSecret(String? decryptedSecret) {
+    return SSOConfig(
+      providerId: providerId,
+      clientId: clientId,
+      clientSecret: decryptedSecret,
+      clientSecretEnc: clientSecretEnc,
+      tenantId: tenantId,
+      domain: domain,
+      scopes: scopes,
+      enabled: enabled,
+      metadata: metadata,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
         'provider_id': providerId,
         'client_id': clientId,
-        'client_secret': clientSecret,
+        // Don't include plaintext secret in JSON output
         'tenant_id': tenantId,
         'domain': domain,
         'scopes': scopes,
