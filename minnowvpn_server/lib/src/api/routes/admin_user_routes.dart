@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bcrypt/bcrypt.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
@@ -181,6 +182,32 @@ class AdminUserRoutes {
             headers: {'content-type': 'application/json'});
       }
 
+      // Validate password if provided (NIST SP 800-63B: 8-128 chars)
+      final password = body['password'] as String?;
+      final sendInvite = body['send_invite'] == true;
+
+      // Must have either password or send_invite
+      if (password == null && !sendInvite) {
+        return Response(400,
+            body: jsonEncode({'error': 'Either password or send_invite is required'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      String? passwordHash;
+      if (password != null) {
+        if (password.length < 8) {
+          return Response(400,
+              body: jsonEncode({'error': 'Password must be at least 8 characters'}),
+              headers: {'content-type': 'application/json'});
+        }
+        if (password.length > 128) {
+          return Response(400,
+              body: jsonEncode({'error': 'Password must be at most 128 characters'}),
+              headers: {'content-type': 'application/json'});
+        }
+        passwordHash = BCrypt.hashpw(password, BCrypt.gensalt());
+      }
+
       // Parse expires_at if provided
       DateTime? expiresAt;
       if (body['expires_at'] != null) {
@@ -198,18 +225,19 @@ class AdminUserRoutes {
         }
       }
 
-      // Create user with pending status
+      // Create user - active if password set, pending if waiting for invite
       final user = await userRepo.create(
         email: email,
+        passwordHash: passwordHash,
         name: name,
-        status: 'pending',
+        status: password != null ? 'active' : 'pending',
         deviceLimit: deviceLimit,
         expiresAt: expiresAt,
       );
 
       // Send invite email if requested
       bool inviteSent = false;
-      if (body['send_invite'] == true) {
+      if (sendInvite) {
         // TODO: Implement invite email with password reset token
         // For now, just flag that it was requested
         inviteSent = false; // Will be true when implemented

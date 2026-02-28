@@ -462,14 +462,18 @@ class _CreateUserDialogState extends ConsumerState<CreateUserDialog> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _nameController = TextEditingController();
+  final _passwordController = TextEditingController();
   final _deviceLimitController = TextEditingController(text: '5');
-  bool _sendInvite = false;
+  // Invite email not yet implemented - password required for now
+  final bool _sendInvite = false;
   bool _isLoading = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
     _emailController.dispose();
     _nameController.dispose();
+    _passwordController.dispose();
     _deviceLimitController.dispose();
     super.dispose();
   }
@@ -483,15 +487,14 @@ class _CreateUserDialogState extends ConsumerState<CreateUserDialog> {
       await ref.read(usersProvider.notifier).createUser(
             email: _emailController.text.trim(),
             name: _nameController.text.trim().isEmpty ? null : _nameController.text.trim(),
+            password: _sendInvite ? null : _passwordController.text,
             deviceLimit: int.tryParse(_deviceLimitController.text) ?? 5,
             sendInvite: _sendInvite,
           );
       if (mounted) {
         Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(_sendInvite ? 'User created and invite sent' : 'User created'),
-          ),
+          const SnackBar(content: Text('User created')),
         );
       }
     } catch (e) {
@@ -564,11 +567,41 @@ class _CreateUserDialogState extends ConsumerState<CreateUserDialog> {
               const SizedBox(height: 16),
               CheckboxListTile(
                 title: const Text('Send invite email'),
-                subtitle: const Text('User will receive an email to set their password'),
+                subtitle: const Text('Coming soon - password required for now'),
                 value: _sendInvite,
-                onChanged: (value) => setState(() => _sendInvite = value ?? false),
+                onChanged: null, // Disabled until invite email is implemented
                 contentPadding: EdgeInsets.zero,
               ),
+              // Show password field when NOT sending invite
+              if (!_sendInvite) ...[
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _passwordController,
+                  decoration: InputDecoration(
+                    labelText: 'Password *',
+                    hintText: 'Set initial password',
+                    suffixIcon: IconButton(
+                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                    ),
+                  ),
+                  obscureText: _obscurePassword,
+                  validator: (value) {
+                    if (!_sendInvite) {
+                      if (value == null || value.isEmpty) {
+                        return 'Password is required';
+                      }
+                      if (value.length < 8) {
+                        return 'Password must be at least 8 characters';
+                      }
+                      if (value.length > 128) {
+                        return 'Password must be at most 128 characters';
+                      }
+                    }
+                    return null;
+                  },
+                ),
+              ],
             ],
           ),
         ),

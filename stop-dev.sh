@@ -64,11 +64,14 @@ kill_port 8080 "Dart API server" ""
 # Pattern-based fallback
 pkill -f "dart.*minnowvpn_server" 2>/dev/null || true
 
-# 3. VPN daemons (require sudo)
-kill_port 51821 "Server daemon" "sudo"
-kill_port 51820 "Client daemon" "sudo"
+# 3. VPN daemons (try without sudo first, fall back to sudo)
+kill_port 51821 "Server daemon" ""
+kill_port 51820 "Client daemon" ""
 # Pattern-based fallback for daemons
-sudo pkill -f "minnowvpn.*--daemon" 2>/dev/null || true
+pkill -f "minnowvpn.*--daemon" 2>/dev/null || true
+# Sudo fallback in case daemons were started with sudo directly
+sudo kill $(lsof -ti :51821) 2>/dev/null || true
+sudo kill $(lsof -ti :51820) 2>/dev/null || true
 
 sleep 1
 echo ""

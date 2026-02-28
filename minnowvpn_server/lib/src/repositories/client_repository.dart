@@ -99,6 +99,14 @@ class ClientRepository {
     return Client.fromRow(result.first.toColumnMap());
   }
 
+  /// List all active clients (for loading peers into VPN daemon)
+  Future<List<Client>> listActive() async {
+    final result = await db.execute(
+      "SELECT * FROM clients WHERE status = 'active'",
+    );
+    return result.map((row) => Client.fromRow(row.toColumnMap())).toList();
+  }
+
   /// Create a new client
   Future<Client> create({
     required String name,

@@ -116,6 +116,7 @@ class ClientRoutes {
       await _syncAddPeerToDaemon(
         client.publicKey,
         client.allowedIps,
+        presharedKey: client.presharedKey,
       );
 
       // Return client with enrollment code
@@ -278,6 +279,7 @@ class ClientRoutes {
       await _syncAddPeerToDaemon(
         client.publicKey,
         client.allowedIps,
+        presharedKey: client.presharedKey,
       );
 
       return Response.ok(

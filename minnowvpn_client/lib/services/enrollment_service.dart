@@ -292,10 +292,16 @@ class EnrollmentService {
     // Remove trailing slashes
     var normalized = url.trim().replaceAll(RegExp(r'/+$'), '');
 
+    // Replace "localhost" with "127.0.0.1" to force IPv4.
+    // macOS resolves localhost to ::1 (IPv6) first, but the Dart server
+    // binds to 0.0.0.0 (IPv4 only), causing "Connection refused".
+    normalized = normalized.replaceFirst('://localhost', '://127.0.0.1');
+    normalized = normalized.replaceFirst(RegExp(r'^localhost'), '127.0.0.1');
+
     // Add protocol if not specified
     if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
-      // Use HTTP for localhost, HTTPS for everything else
-      if (normalized.startsWith('localhost') || normalized.startsWith('127.0.0.1')) {
+      // Use HTTP for loopback, HTTPS for everything else
+      if (normalized.startsWith('127.0.0.1')) {
         normalized = 'http://$normalized';
       } else {
         normalized = 'https://$normalized';

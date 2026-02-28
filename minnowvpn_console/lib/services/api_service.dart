@@ -278,6 +278,7 @@ class ApiService {
   Future<User> createUser({
     required String email,
     String? name,
+    String? password,
     int deviceLimit = 5,
     DateTime? expiresAt,
     bool sendInvite = false,
@@ -285,6 +286,7 @@ class ApiService {
     final response = await _dio.post('/admin/users', data: {
       'email': email,
       if (name != null) 'name': name,
+      if (password != null) 'password': password,
       'device_limit': deviceLimit,
       if (expiresAt != null) 'expires_at': expiresAt.toIso8601String(),
       'send_invite': sendInvite,

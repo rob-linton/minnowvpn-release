@@ -79,6 +79,11 @@ class FeatureFlagsRepository {
       throw ArgumentError('Invalid feature flag: $flagName');
     }
 
+    // Ensure the row exists first
+    await db.execute('''
+      INSERT INTO feature_flags (id) VALUES (1) ON CONFLICT DO NOTHING
+    ''');
+
     final result = await db.execute('''
       UPDATE feature_flags
       SET $flagName = @value, updated_at = NOW()
@@ -86,6 +91,10 @@ class FeatureFlagsRepository {
       RETURNING user_auth_enabled, key_expiry_enabled, device_approval_enabled,
                 magic_dns_enabled, updated_at
     ''', {'value': value});
+
+    if (result.isEmpty) {
+      throw StateError('Failed to update feature flag: no rows returned');
+    }
 
     return FeatureFlags.fromRow(result.first.toColumnMap());
   }
@@ -121,6 +130,11 @@ class FeatureFlagsRepository {
       return get();
     }
 
+    // Ensure the row exists first
+    await db.execute('''
+      INSERT INTO feature_flags (id) VALUES (1) ON CONFLICT DO NOTHING
+    ''');
+
     updates.add('updated_at = NOW()');
 
     final result = await db.execute('''
@@ -130,6 +144,10 @@ class FeatureFlagsRepository {
       RETURNING user_auth_enabled, key_expiry_enabled, device_approval_enabled,
                 magic_dns_enabled, updated_at
     ''', params);
+
+    if (result.isEmpty) {
+      throw StateError('Failed to update feature flags: no rows returned');
+    }
 
     return FeatureFlags.fromRow(result.first.toColumnMap());
   }

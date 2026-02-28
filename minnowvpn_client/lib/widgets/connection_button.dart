@@ -26,14 +26,14 @@ class ConnectionButton extends StatelessWidget {
     final isTransitioning = status.isTransitioning || isLoading;
 
     // Can connect only if: daemon connected, not transitioning, AND has config
-    // Can disconnect if: daemon connected and not transitioning
+    // Can disconnect/cancel if: daemon connected (allow during transitions too)
     final canConnect = isDaemonConnected && !isTransitioning && hasConfig;
-    final canDisconnect = isDaemonConnected && !isTransitioning;
-    final canInteract = isConnected ? canDisconnect : canConnect;
+    final canDisconnect = isDaemonConnected;
+    final canInteract = (isConnected || isTransitioning) ? canDisconnect : canConnect;
 
     // Visual states
     final isDisabled = !canInteract;
-    final showNoConfig = !isConnected && !hasConfig && isDaemonConnected;
+    final showNoConfig = !isConnected && !isTransitioning && !hasConfig && isDaemonConnected;
 
     return SizedBox(
       width: double.infinity,
@@ -41,10 +41,12 @@ class ConnectionButton extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         child: ElevatedButton(
-          onPressed: canInteract ? (isConnected ? onDisconnect : onConnect) : null,
+          onPressed: canInteract
+              ? ((isConnected || isTransitioning) ? onDisconnect : onConnect)
+              : null,
           style: ElevatedButton.styleFrom(
-            backgroundColor: isConnected
-                ? const Color(0xFFEF4444) // Red for disconnect
+            backgroundColor: (isConnected || isTransitioning)
+                ? const Color(0xFFEF4444) // Red for disconnect/cancel
                 : (isDisabled ? Colors.grey.shade600 : const Color(0xFF3B82F6)),
             foregroundColor: Colors.white,
             disabledBackgroundColor: Colors.grey.shade600,
@@ -55,13 +57,26 @@ class ConnectionButton extends StatelessWidget {
             ),
           ),
           child: isTransitioning
-              ? const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                  ),
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      'Cancel',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 )
               : Row(
                   mainAxisAlignment: MainAxisAlignment.center,

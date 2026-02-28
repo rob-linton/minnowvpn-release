@@ -61,6 +61,7 @@ class UsersNotifier extends StateNotifier<AsyncValue<List<User>>> {
   Future<User> createUser({
     required String email,
     String? name,
+    String? password,
     int deviceLimit = 5,
     DateTime? expiresAt,
     bool sendInvite = false,
@@ -69,6 +70,7 @@ class UsersNotifier extends StateNotifier<AsyncValue<List<User>>> {
     final user = await api.createUser(
       email: email,
       name: name,
+      password: password,
       deviceLimit: deviceLimit,
       expiresAt: expiresAt,
       sendInvite: sendInvite,

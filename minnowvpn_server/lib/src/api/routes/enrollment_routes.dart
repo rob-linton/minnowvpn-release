@@ -9,6 +9,7 @@ import '../../services/client_service.dart';
 import '../../services/redis_service.dart';
 import '../../repositories/log_repository.dart';
 import '../../repositories/client_repository.dart';
+import '../../services/vpn_daemon_client.dart';
 
 /// Device enrollment routes (client-facing)
 class EnrollmentRoutes {
@@ -18,6 +19,7 @@ class EnrollmentRoutes {
   final String jwtSecret;
   final ClientRepository clientRepo;
   final bool enableTokenExpiration;
+  final VpnDaemonClient? vpnDaemonClient;
 
   /// Token expiration duration (48 hours)
   static const tokenExpirationDuration = Duration(hours: 48);
@@ -35,6 +37,7 @@ class EnrollmentRoutes {
     required this.jwtSecret,
     required this.clientRepo,
     this.enableTokenExpiration = false,
+    this.vpnDaemonClient,
   });
 
   Router get router {
@@ -254,6 +257,9 @@ class EnrollmentRoutes {
             headers: {'content-type': 'application/json'});
       }
 
+      // Sync peer to VPN daemon (best-effort)
+      await _syncAddPeerToDaemon(clientId);
+
       // Audit log
       await logRepo.auditLog(
         actorType: 'client',
@@ -316,6 +322,28 @@ class EnrollmentRoutes {
 
     // Legacy behavior: no expiration (revocation via token hash check)
     return jwt.sign(SecretKey(jwtSecret));
+  }
+
+  /// Sync newly enrolled peer to VPN daemon (best-effort)
+  Future<void> _syncAddPeerToDaemon(String clientId) async {
+    if (vpnDaemonClient == null) return;
+
+    try {
+      final client = await clientRepo.getById(clientId);
+      if (client == null) return;
+
+      if (!vpnDaemonClient!.isConnected) {
+        await vpnDaemonClient!.connect();
+      }
+
+      await vpnDaemonClient!.addPeer(
+        publicKey: client.publicKey,
+        allowedIps: client.allowedIps,
+        presharedKey: client.presharedKey,
+      );
+    } catch (e) {
+      print('Warning: Could not sync enrolled peer to VPN daemon: $e');
+    }
   }
 
   /// Refresh device token

@@ -44,6 +44,7 @@ import 'repositories/user_repository.dart';
 import 'repositories/user_session_repository.dart';
 import 'repositories/feature_flags_repository.dart';
 import 'services/cleanup_service.dart';
+import 'services/vpn_daemon_client.dart';
 
 class MinnowVpnServer {
   final ServerConfig config;
@@ -111,6 +112,49 @@ class MinnowVpnServer {
     );
     await _redis!.init();
     _log.info('Redis service initialized');
+
+    // Initialize VPN daemon client for peer management
+    final vpnDaemonClient = VpnDaemonClient();
+    try {
+      await vpnDaemonClient.connect();
+      _log.info('VPN daemon client connected (port ${vpnDaemonClient.port})');
+    } catch (e) {
+      _log.warning('VPN daemon not available: $e (peer sync will retry per-call)');
+    }
+
+    // Auto-start VPN tunnel from database config if daemon is idle
+    if (vpnDaemonClient.isConnected) {
+      try {
+        final status = await vpnDaemonClient.getStatus();
+        if (status['state'] == 'disconnected') {
+          final sc = await serverConfigRepo.get();
+          if (sc != null) {
+            final privateKey = await keyService.decryptPrivateKey(sc.privateKeyEnc);
+            final activeClients = await clientRepo.listActive();
+            final peers = activeClients.map((c) => PeerConfig(
+              publicKey: c.publicKey,
+              allowedIps: c.allowedIps,
+              presharedKey: c.presharedKey,
+            )).toList();
+
+            final wgConfig = configGenerator.generateServerConfig(
+              privateKey: privateKey,
+              address: sc.ipSubnet,
+              listenPort: sc.listenPort,
+              peers: peers,
+              mtu: sc.mtu,
+            );
+
+            await vpnDaemonClient.startServer(wgConfig);
+            _log.info('VPN server tunnel auto-started with ${peers.length} peers');
+          }
+        } else {
+          _log.info('VPN daemon already has active tunnel');
+        }
+      } catch (e) {
+        _log.warning('Could not auto-start VPN tunnel: $e');
+      }
+    }
 
     // Initialize email service
     _emailService = EmailService(encryptionKey: config.encryptionKey);
@@ -287,6 +331,7 @@ class MinnowVpnServer {
       logRepo,
       emailQueueService: _emailQueueService,
       serverDomain: config.serverDomain,
+      vpnDaemonClient: vpnDaemonClient,
     );
     router.mount(
       '/api/v1/clients',
@@ -321,6 +366,7 @@ class MinnowVpnServer {
       jwtSecret: config.jwtSecret,
       clientRepo: clientRepo,
       enableTokenExpiration: config.enableTokenExpiration,
+      vpnDaemonClient: vpnDaemonClient,
     );
     router.mount('/api/v1/enrollment', enrollmentRoutes.router.call);
 

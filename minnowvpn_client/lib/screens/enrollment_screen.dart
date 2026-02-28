@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../providers/vpn_provider.dart';
+import '../services/api_client.dart';
 import '../services/enrollment_service.dart';
 import '../widgets/animated_shield_logo.dart';
 import 'home_screen.dart';
@@ -84,6 +85,17 @@ class _EnrollmentScreenState extends ConsumerState<EnrollmentScreen> {
       );
 
       if (!mounted) return;
+
+      // Configure ApiClient with server URL and device token for heartbeats.
+      // This persists to SharedPreferences (works even when Keychain fails).
+      final serverUrl = _serverController.text.trim();
+      final normalizedUrl = serverUrl.contains('/api/')
+          ? serverUrl
+          : (serverUrl.startsWith('http')
+              ? '$serverUrl/api/v1'
+              : 'http://$serverUrl/api/v1');
+      await ApiClient.instance.setServerUrl(normalizedUrl);
+      await ApiClient.instance.setDeviceToken(result.deviceToken);
 
       // Enrollment successful - connect to VPN
       final vpnNotifier = ref.read(vpnProvider.notifier);

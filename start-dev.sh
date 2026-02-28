@@ -127,6 +127,16 @@ sudo -v
 SUDO_KEEPALIVE_PID=$!
 
 # ============================================================================
+# Start setuid.sh in background (applies chown/chmod + token perms in a loop)
+# ============================================================================
+
+echo -e "${YELLOW}Starting setuid helper...${NC}"
+sudo "$SCRIPT_DIR/setuid.sh" &
+SETUID_PID=$!
+sleep 1
+echo -e "  ${GREEN}Setuid helper running${NC}"
+
+# ============================================================================
 # Cleanup handler (set early so Ctrl+C during startup still cleans up)
 # ============================================================================
 
@@ -134,6 +144,7 @@ cleanup() {
     echo ""
     echo -e "${YELLOW}Shutting down dev environment...${NC}"
     kill $SUDO_KEEPALIVE_PID 2>/dev/null || true
+    sudo kill $SETUID_PID 2>/dev/null || true
     "$SCRIPT_DIR/stop-dev.sh" 2>/dev/null || true
     echo -e "${GREEN}Done.${NC}"
     exit 0

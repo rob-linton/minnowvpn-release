@@ -394,6 +394,10 @@ class ClientService {
   /// Build deep link URL for enrollment
   String _buildDeepLink(String code) {
     final formattedCode = '${code.substring(0, 4)}-${code.substring(4)}';
-    return 'minnowvpn://enroll?server=https://$serverDomain&code=$formattedCode';
+    // Use http for localhost/127.0.0.1 (dev), https for everything else
+    final isLocal = serverDomain.startsWith('localhost') ||
+        serverDomain.startsWith('127.0.0.1');
+    final scheme = isLocal ? 'http' : 'https';
+    return 'minnowvpn://enroll?server=$scheme://$serverDomain&code=$formattedCode';
   }
 }
