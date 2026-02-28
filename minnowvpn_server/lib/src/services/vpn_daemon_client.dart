@@ -33,8 +33,10 @@ class VpnDaemonClient {
   /// Use 51820 if connecting to client mode daemon
   static const int defaultPort = 51821;
 
-  /// Token file path (platform-specific)
+  /// Token file path (platform-specific, overridable via VPN_DAEMON_TOKEN_PATH env var)
   static String get tokenFilePath {
+    final envPath = Platform.environment['VPN_DAEMON_TOKEN_PATH'];
+    if (envPath != null && envPath.isNotEmpty) return envPath;
     if (Platform.isWindows) {
       return r'C:\ProgramData\MinnowVPN\auth-token';
     }
