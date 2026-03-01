@@ -157,9 +157,10 @@ class AuthMiddleware {
           final jwt = JWT.verify(token, SecretKey(jwtSecret));
           final payload = jwt.payload as Map<String, dynamic>;
 
-          final deviceId = payload['device_id'] as String?;
+          final clientId = payload['sub'] as String?;
+          final tokenType = payload['type'] as String?;
 
-          if (deviceId == null) {
+          if (clientId == null || tokenType != 'device') {
             return Response(401,
                 body: jsonEncode({'error': 'Invalid device token'}),
                 headers: {'content-type': 'application/json'});
@@ -167,7 +168,7 @@ class AuthMiddleware {
 
           // Add device info to request context
           final updatedRequest = request.change(context: {
-            'deviceId': deviceId,
+            'clientId': clientId,
           });
 
           return await innerHandler(updatedRequest);

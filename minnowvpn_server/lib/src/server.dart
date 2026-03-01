@@ -372,6 +372,7 @@ class MinnowVpnServer {
       clientRepo: clientRepo,
       enableTokenExpiration: config.enableTokenExpiration,
       vpnDaemonClient: vpnDaemonClient,
+      deviceAuthMiddleware: authMiddleware.requireDevice(),
     );
     router.mount('/api/v1/enrollment', enrollmentRoutes.router.call);
 

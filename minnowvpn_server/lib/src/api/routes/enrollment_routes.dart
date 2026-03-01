@@ -30,6 +30,8 @@ class EnrollmentRoutes {
   /// Track active connection IDs for each client (to log disconnection properly)
   final _activeConnections = <String, int>{};
 
+  final Middleware? _deviceAuth;
+
   EnrollmentRoutes(
     this.clientService,
     this.logRepo, {
@@ -38,17 +40,28 @@ class EnrollmentRoutes {
     required this.clientRepo,
     this.enableTokenExpiration = false,
     this.vpnDaemonClient,
-  });
+    Middleware? deviceAuthMiddleware,
+  }) : _deviceAuth = deviceAuthMiddleware;
 
   Router get router {
     final router = Router();
 
+    // Public routes (no device auth)
     router.post('/register', _registerDevice);
     router.post('/redeem', _redeemEnrollmentCode);
-    router.get('/config', _getConfig);
-    router.get('/config/version', _getConfigVersion);
-    router.post('/heartbeat', _heartbeat);
     router.post('/refresh-token', _refreshToken);
+
+    // Device-authenticated routes
+    if (_deviceAuth != null) {
+      final auth = Pipeline().addMiddleware(_deviceAuth!);
+      router.get('/config', auth.addHandler(_getConfig));
+      router.get('/config/version', auth.addHandler(_getConfigVersion));
+      router.post('/heartbeat', auth.addHandler(_heartbeat));
+    } else {
+      router.get('/config', _getConfig);
+      router.get('/config/version', _getConfigVersion);
+      router.post('/heartbeat', _heartbeat);
+    }
 
     return router;
   }
