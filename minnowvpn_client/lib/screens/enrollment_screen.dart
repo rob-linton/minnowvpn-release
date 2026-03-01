@@ -88,13 +88,14 @@ class _EnrollmentScreenState extends ConsumerState<EnrollmentScreen> {
 
       // Configure ApiClient with server URL and device token for heartbeats.
       // This persists to SharedPreferences (works even when Keychain fails).
+      // NOTE: Do NOT include /api/v1 — service paths already include it.
       final serverUrl = _serverController.text.trim();
-      final normalizedUrl = serverUrl.contains('/api/')
-          ? serverUrl
-          : (serverUrl.startsWith('http')
-              ? '$serverUrl/api/v1'
-              : 'http://$serverUrl/api/v1');
-      await ApiClient.instance.setServerUrl(normalizedUrl);
+      var apiBaseUrl = serverUrl;
+      if (!apiBaseUrl.startsWith('http://') && !apiBaseUrl.startsWith('https://')) {
+        apiBaseUrl = 'http://$apiBaseUrl';
+      }
+      apiBaseUrl = apiBaseUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
+      await ApiClient.instance.setServerUrl(apiBaseUrl);
       await ApiClient.instance.setDeviceToken(result.deviceToken);
 
       // Enrollment successful - connect to VPN

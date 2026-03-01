@@ -190,6 +190,11 @@ class UserNotifier extends StateNotifier<UserState> {
     _serverBaseUrl = serverUrl;
     await _storage.setServerUrl(serverUrl);
 
+    // Set server URL on ApiClient for heartbeat/enrollment API access.
+    // Strip /api/v1 suffix since service paths already include it.
+    final apiBaseUrl = serverUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
+    await ApiClient.instance.setServerUrl(apiBaseUrl);
+
     try {
       final body = <String, dynamic>{
         'email': email,
@@ -446,6 +451,10 @@ class UserNotifier extends StateNotifier<UserState> {
         // Success — save tokens, profile, device info (same as email/password login)
         _serverBaseUrl = serverUrl;
         await _storage.setServerUrl(serverUrl);
+
+        // Set server URL on ApiClient for heartbeat/enrollment API access
+        final apiBaseUrl = serverUrl.replaceAll(RegExp(r'/api/v1/?$'), '');
+        await ApiClient.instance.setServerUrl(apiBaseUrl);
 
         final tokens = UserAuthTokens.fromJson(data);
         await _storage.setUserAuthTokens(tokens);
