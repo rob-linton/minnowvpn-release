@@ -168,6 +168,10 @@ class ClientDetailScreen extends ConsumerWidget {
                               _buildInfoRow(context, 'Name', client.name),
                               _buildInfoRow(context, 'Description', client.description ?? '-'),
                               _buildInfoRow(context, 'Status', client.status),
+                              if (client.approvalStatus != null)
+                                _buildApprovalRow(context, client),
+                              if (client.ssoProvider != null)
+                                _buildInfoRow(context, 'SSO Provider', client.ssoProviderDisplay!),
                               _buildInfoRow(context, 'Created', _formatDateTime(client.createdAt)),
                               _buildInfoRow(context, 'Updated', _formatDateTime(client.updatedAt)),
                               const Divider(height: 32),
@@ -178,6 +182,8 @@ class ClientDetailScreen extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(height: 12),
+                              if (client.userId != null)
+                                _buildInfoRow(context, 'User ID', client.userId!, copyable: true),
                               _buildInfoRow(context, 'Email', client.userEmail ?? '-'),
                               _buildInfoRow(context, 'Name', client.userName ?? '-'),
                             ],
@@ -201,6 +207,10 @@ class ClientDetailScreen extends ConsumerWidget {
                               ),
                               const SizedBox(height: 16),
                               _buildInfoRow(context, 'Assigned IP', client.assignedIp, copyable: true),
+                              if (client.allowedIps.isNotEmpty)
+                                _buildInfoRow(context, 'Allowed IPs', client.allowedIps.join(', ')),
+                              if (client.publicKey != null)
+                                _buildInfoRow(context, 'Public Key', _truncate(client.publicKey!, 8, showEnd: true), copyable: true, copyValue: client.publicKey),
                               _buildInfoRow(context, 'Hostname', client.hostname ?? 'Not connected yet'),
                               _buildInfoRow(context, 'Last Seen', _formatLastSeen(client.lastSeenAt)),
                               _buildInfoRow(context, 'Last Config Fetch', _formatLastSeen(client.lastConfigFetch)),
@@ -212,8 +222,12 @@ class ClientDetailScreen extends ConsumerWidget {
                                 ),
                               ),
                               const SizedBox(height: 12),
-                              _buildInfoRow(context, 'Platform', client.platform ?? '-'),
+                              _buildInfoRow(context, 'Platform', client.platformDisplay),
+                              if (client.platformVersion != null)
+                                _buildInfoRow(context, 'OS Version', client.platformVersion!),
                               _buildInfoRow(context, 'Client Version', client.clientVersion ?? '-'),
+                              if (client.hardwareId != null)
+                                _buildInfoRow(context, 'Hardware ID', _truncate(client.hardwareId!, 12), copyable: true, copyValue: client.hardwareId),
                             ],
                           ),
                         ),
@@ -223,6 +237,55 @@ class ClientDetailScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 24),
+
+              // Key & Expiry card (conditional)
+              if (client.keyExpiresAt != null || client.expiresAt != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Key & Expiry',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildInfoRow(context, 'Key Expiry', client.keyExpiresAt != null ? _formatDateTime(client.keyExpiresAt!) : 'Never'),
+                          _buildKeyStatusRow(context, client.isKeyExpired),
+                          _buildInfoRow(context, 'Key Expiry Period', client.keyExpiryDays != null ? '${client.keyExpiryDays} days' : 'Default'),
+                          _buildInfoRow(context, 'Device Expires', client.expiresAt != null ? _formatDateTime(client.expiresAt!) : 'Never'),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // DNS card (conditional)
+              if (client.dnsName != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'DNS',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 16),
+                          _buildInfoRow(context, 'DNS Name', client.dnsName!),
+                          if (client.dnsFqdn != null)
+                            _buildInfoRow(context, 'FQDN', client.dnsFqdn!, copyable: true),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
 
               // Connection metrics card
               _ClientMetricsCard(clientId: clientId),
@@ -330,14 +393,15 @@ class ClientDetailScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildInfoRow(BuildContext context, String label, String value, {bool copyable = false}) {
+  Widget _buildInfoRow(BuildContext context, String label, String value, {bool copyable = false, String? copyValue}) {
+    final textToCopy = copyValue ?? value;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 120,
+            width: 140,
             child: Text(
               label,
               style: TextStyle(color: Colors.grey[500]),
@@ -347,23 +411,122 @@ class ClientDetailScreen extends ConsumerWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: SelectableText(
-                    value,
-                    style: const TextStyle(fontWeight: FontWeight.w500),
-                  ),
+                  child: copyValue != null
+                      ? Tooltip(
+                          message: copyValue,
+                          waitDuration: const Duration(milliseconds: 500),
+                          child: SelectableText(
+                            value,
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                        )
+                      : SelectableText(
+                          value,
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
                 ),
                 if (copyable && value != '-')
                   IconButton(
                     icon: const Icon(Icons.copy, size: 16),
                     tooltip: 'Copy',
                     onPressed: () {
-                      Clipboard.setData(ClipboardData(text: value));
+                      Clipboard.setData(ClipboardData(text: textToCopy));
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(content: Text('Copied to clipboard')),
                       );
                     },
                   ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Truncate a string, optionally showing end portion
+  String _truncate(String value, int prefixLen, {bool showEnd = false}) {
+    if (value.length <= prefixLen * 2 + 3) return value;
+    if (showEnd) {
+      return '${value.substring(0, prefixLen)}...${value.substring(value.length - prefixLen)}';
+    }
+    return '${value.substring(0, prefixLen)}...';
+  }
+
+  /// Build approval status row with colored chip
+  Widget _buildApprovalRow(BuildContext context, Client client) {
+    Color chipColor;
+    switch (client.approvalStatus) {
+      case 'approved':
+      case 'auto_approved':
+        chipColor = AppTheme.connected;
+        break;
+      case 'pending_approval':
+        chipColor = AppTheme.warning;
+        break;
+      case 'rejected':
+        chipColor = AppTheme.error;
+        break;
+      default:
+        chipColor = Colors.grey;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text('Approval', style: TextStyle(color: Colors.grey[500])),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: chipColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              client.approvalStatusDisplay ?? '-',
+              style: TextStyle(
+                color: chipColor,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Build key status row with Active/EXPIRED chip
+  Widget _buildKeyStatusRow(BuildContext context, bool isExpired) {
+    final color = isExpired ? AppTheme.error : AppTheme.connected;
+    final label = isExpired ? 'EXPIRED' : 'Active';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text('Key Status', style: TextStyle(color: Colors.grey[500])),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],

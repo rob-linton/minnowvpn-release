@@ -65,7 +65,6 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
             Row(
               children: [
                 Expanded(
-                  flex: 2,
                   child: TextField(
                     controller: _searchController,
                     decoration: const InputDecoration(
@@ -82,8 +81,9 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                 ),
                 const SizedBox(width: 16),
                 SizedBox(
-                  width: 200,
+                  width: 160,
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: _statusFilter,
                     decoration: const InputDecoration(
                       labelText: 'Status',
@@ -102,8 +102,9 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                 ),
                 const SizedBox(width: 16),
                 SizedBox(
-                  width: 180,
+                  width: 160,
                   child: DropdownButtonFormField<ClientSortOption>(
+                    isExpanded: true,
                     initialValue: _sortOption,
                     decoration: const InputDecoration(
                       labelText: 'Sort by',
@@ -116,7 +117,6 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                     },
                   ),
                 ),
-                const SizedBox(width: 8),
                 IconButton(
                   icon: const Icon(Icons.refresh),
                   tooltip: 'Refresh',
