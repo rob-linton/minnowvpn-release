@@ -360,6 +360,16 @@ class VpnNotifier extends StateNotifier<VpnState> {
     state = state.copyWith(savedConfig: config);
   }
 
+  /// Clear saved config (used on logout)
+  Future<void> clearConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_configKey);
+    state = VpnState(
+      isDaemonConnected: state.isDaemonConnected,
+      status: state.status,
+    );
+  }
+
   @override
   void dispose() {
     _connectionSub?.cancel();

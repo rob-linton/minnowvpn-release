@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../providers/user_provider.dart';
 import '../providers/vpn_provider.dart';
 import '../services/ipc_client.dart';
 import '../services/tray_service.dart';
@@ -100,11 +101,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     TrayService.instance.onDisconnectRequested = () {
       ref.read(vpnProvider.notifier).disconnect();
     };
+    TrayService.instance.onLogoutRequested = () async {
+      await windowManager.show();
+      await windowManager.focus();
+      if (mounted) {
+        _confirmLogout(context);
+      }
+    };
   }
 
   void _updateTrayStatus(VpnStatus status, String? savedConfig) {
     final hasConfig = savedConfig != null && savedConfig.isNotEmpty;
-    TrayService.instance.updateStatus(status, hasConfig: hasConfig);
+    final isLoggedIn = ref.read(userProvider).isLoggedIn;
+    TrayService.instance.updateStatus(status, hasConfig: hasConfig, isLoggedIn: isLoggedIn);
   }
 
   @override
@@ -366,6 +375,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildBottomArea(BuildContext context, VpnState vpnState) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final userState = ref.watch(userProvider);
     final hasConfig =
         vpnState.savedConfig != null && vpnState.savedConfig!.isNotEmpty;
     final isDisconnected = vpnState.status.isDisconnected && !vpnState.isLoading;
@@ -400,20 +410,64 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           // Enroll / Change Config button (only when disconnected)
           if (isDisconnected && vpnState.isDaemonConnected) ...[
             const SizedBox(height: 12),
-            TextButton.icon(
-              onPressed: isTransitioning
-                  ? null
-                  : () => _showEnrollmentScreen(context),
-              icon: Icon(
-                hasConfig ? Icons.settings : Icons.vpn_key,
-                size: 18,
-              ),
-              label: Text(hasConfig ? 'Change Config' : 'Enroll'),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton.icon(
+                  onPressed: isTransitioning
+                      ? null
+                      : () => _showEnrollmentScreen(context),
+                  icon: Icon(
+                    hasConfig ? Icons.settings : Icons.vpn_key,
+                    size: 18,
+                  ),
+                  label: Text(hasConfig ? 'Change Config' : 'Enroll'),
+                ),
+                if (userState.isLoggedIn) ...[
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: isTransitioning ? null : () => _confirmLogout(context),
+                    icon: const Icon(Icons.logout, size: 18),
+                    label: const Text('Log Out'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: isDark ? Colors.white60 : Colors.black54,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ],
       ),
     );
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Log Out'),
+        content: const Text(
+          'This will disconnect your device and remove your VPN configuration. You will need to sign in again to reconnect.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFEF4444)),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      await ref.read(userProvider.notifier).logout();
+      await ref.read(vpnProvider.notifier).clearConfig();
+    }
   }
 
   void _showLoginScreen(BuildContext context) {

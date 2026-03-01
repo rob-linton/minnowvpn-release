@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../services/api_client.dart';
 import '../services/credential_storage.dart';
 
 /// SSO provider info returned from the server
@@ -235,6 +236,12 @@ class UserNotifier extends StateNotifier<UserState> {
           if (deviceId != null) {
             await _storage.setUserDeviceId(deviceId);
           }
+          // Store device token for heartbeat/enrollment API access
+          final deviceToken = deviceData['device_token'] as String?;
+          if (deviceToken != null) {
+            await _storage.setDeviceToken(deviceToken);
+            await ApiClient.instance.setDeviceToken(deviceToken);
+          }
         }
 
         // Check for device provisioning errors (login succeeds but device failed)
@@ -457,6 +464,12 @@ class UserNotifier extends StateNotifier<UserState> {
           config = deviceData['config'] as String?;
           if (deviceId != null) {
             await _storage.setUserDeviceId(deviceId);
+          }
+          // Store device token for heartbeat/enrollment API access
+          final deviceToken = deviceData['device_token'] as String?;
+          if (deviceToken != null) {
+            await _storage.setDeviceToken(deviceToken);
+            await ApiClient.instance.setDeviceToken(deviceToken);
           }
         }
 

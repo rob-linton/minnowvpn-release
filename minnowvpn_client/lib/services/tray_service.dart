@@ -15,8 +15,10 @@ class TrayService with TrayListener {
 
   VpnConnectionState _currentState = VpnConnectionState.disconnected;
   bool _hasConfig = false;
+  bool _isLoggedIn = false;
   VoidCallback? onConnectRequested;
   VoidCallback? onDisconnectRequested;
+  VoidCallback? onLogoutRequested;
   VoidCallback? onUninstallRequested;
   VoidCallback? onQuitRequested;
 
@@ -30,17 +32,19 @@ class TrayService with TrayListener {
   }
 
   /// Update tray based on VPN status
-  Future<void> updateStatus(VpnStatus status, {bool hasConfig = false}) async {
+  Future<void> updateStatus(VpnStatus status, {bool hasConfig = false, bool isLoggedIn = false}) async {
     final stateChanged = _currentState != status.state;
     final configChanged = _hasConfig != hasConfig;
+    final loginChanged = _isLoggedIn != isLoggedIn;
 
     _currentState = status.state;
     _hasConfig = hasConfig;
+    _isLoggedIn = isLoggedIn;
 
     if (stateChanged) {
       await _updateTrayIcon(status.state);
     }
-    if (stateChanged || configChanged) {
+    if (stateChanged || configChanged || loginChanged) {
       await _updateTrayMenu();
     }
   }
@@ -128,6 +132,14 @@ class TrayService with TrayListener {
             label: _hasConfig ? 'Connect' : 'Connect (No Config)',
             disabled: !canConnect,
           ),
+        if (_isLoggedIn) ...[
+          MenuItem.separator(),
+          MenuItem(
+            key: 'logout',
+            label: 'Log Out',
+            disabled: isConnected || isTransitioning,
+          ),
+        ],
         MenuItem.separator(),
         MenuItem(
           key: 'uninstall',
@@ -177,6 +189,8 @@ class TrayService with TrayListener {
         onConnectRequested?.call();
       case 'disconnect':
         onDisconnectRequested?.call();
+      case 'logout':
+        onLogoutRequested?.call();
       case 'uninstall':
         onUninstallRequested?.call();
       case 'quit':

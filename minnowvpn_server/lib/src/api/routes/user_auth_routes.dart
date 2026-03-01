@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'package:logging/logging.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
@@ -181,6 +183,18 @@ class UserAuthRoutes {
         );
 
         if (deviceResult.success) {
+          // Generate device token for heartbeat/enrollment API access
+          String? deviceToken;
+          try {
+            final clientId = deviceResult.device!.id;
+            final token = _generateDeviceToken(clientId, deviceRequest.hardwareId);
+            final tokenHash = sha256.convert(utf8.encode(token)).toString();
+            await clientRepo?.updateDeviceTokenHash(clientId, tokenHash);
+            deviceToken = token;
+          } catch (e) {
+            _log.warning('Failed to generate device token during login: $e');
+          }
+
           responseData['device'] = {
             'id': deviceResult.device!.id,
             'name': deviceResult.device!.name,
@@ -190,6 +204,7 @@ class UserAuthRoutes {
             'key_expires_at': deviceResult.device!.keyExpiresAt?.toIso8601String(),
             'approval_status': deviceResult.device!.approvalStatus,
             'config': deviceResult.wireguardConfig,
+            if (deviceToken != null) 'device_token': deviceToken,
           };
 
           // Sync new peer to VPN daemon (best-effort)
@@ -583,6 +598,18 @@ class UserAuthRoutes {
         );
 
         if (deviceResult.success) {
+          // Generate device token for heartbeat/enrollment API access
+          String? deviceToken;
+          try {
+            final clientId = deviceResult.device!.id;
+            final token = _generateDeviceToken(clientId, deviceRequest.hardwareId);
+            final tokenHash = sha256.convert(utf8.encode(token)).toString();
+            await clientRepo?.updateDeviceTokenHash(clientId, tokenHash);
+            deviceToken = token;
+          } catch (e) {
+            _log.warning('Failed to generate device token during SSO login: $e');
+          }
+
           responseData['device'] = {
             'id': deviceResult.device!.id,
             'name': deviceResult.device!.name,
@@ -592,6 +619,7 @@ class UserAuthRoutes {
             'key_expires_at': deviceResult.device!.keyExpiresAt?.toIso8601String(),
             'approval_status': deviceResult.device!.approvalStatus,
             'config': deviceResult.wireguardConfig,
+            if (deviceToken != null) 'device_token': deviceToken,
           };
 
           // Sync new peer to VPN daemon
@@ -649,6 +677,21 @@ class UserAuthRoutes {
         headers: {'content-type': 'application/json'},
       );
     }
+  }
+
+  /// Generate a device token (JWT) for heartbeat/enrollment API access
+  String _generateDeviceToken(String clientId, String hardwareId) {
+    final now = DateTime.now();
+    final payload = <String, dynamic>{
+      'sub': clientId,
+      'type': 'device',
+      'hardware_id': hardwareId,
+      'iat': now.millisecondsSinceEpoch ~/ 1000,
+      'version': 2,
+    };
+
+    final jwt = JWT(payload);
+    return jwt.sign(SecretKey(authService.jwtSecret));
   }
 
   /// Sync newly provisioned peer to VPN daemon (best-effort)

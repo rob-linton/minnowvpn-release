@@ -735,6 +735,8 @@ class _EditClientDialogState extends ConsumerState<EditClientDialog> {
   late final TextEditingController _userEmailController;
   bool _isLoading = false;
 
+  bool get _isUserOwned => widget.client.userId != null;
+
   @override
   void initState() {
     super.initState();
@@ -763,9 +765,11 @@ class _EditClientDialogState extends ConsumerState<EditClientDialog> {
         description: _descriptionController.text.trim().isEmpty
             ? null
             : _descriptionController.text.trim(),
-        userEmail: _userEmailController.text.trim().isEmpty
+        userEmail: _isUserOwned
             ? null
-            : _userEmailController.text.trim(),
+            : (_userEmailController.text.trim().isEmpty
+                ? null
+                : _userEmailController.text.trim()),
       );
       if (mounted) {
         Navigator.of(context).pop();
@@ -816,15 +820,19 @@ class _EditClientDialogState extends ConsumerState<EditClientDialog> {
                   hintText: 'Optional description',
                 ),
               ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _userEmailController,
-                decoration: const InputDecoration(
-                  labelText: 'User Email',
-                  hintText: 'user@example.com',
+              // Only show email field for unassigned devices —
+              // user-owned devices get their email from the user record
+              if (!_isUserOwned) ...[
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _userEmailController,
+                  decoration: const InputDecoration(
+                    labelText: 'User Email',
+                    hintText: 'user@example.com',
+                  ),
+                  keyboardType: TextInputType.emailAddress,
                 ),
-                keyboardType: TextInputType.emailAddress,
-              ),
+              ],
             ],
           ),
         ),
