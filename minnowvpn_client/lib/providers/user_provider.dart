@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../services/api_client.dart';
 import '../services/credential_storage.dart';
+import '../version.dart';
 
 /// SSO provider info returned from the server
 class SsoProvider {
@@ -206,6 +207,8 @@ class UserNotifier extends StateNotifier<UserState> {
         body['device'] = {
           'hardware_id': hardwareId,
           'platform': platform ?? Platform.operatingSystem,
+          'platform_version': Platform.operatingSystemVersion,
+          'client_version': AppVersion.version,
           'hostname': hostname,
           if (publicKey != null) 'public_key': publicKey,
         };
@@ -434,6 +437,8 @@ class UserNotifier extends StateNotifier<UserState> {
         body['device'] = {
           'hardware_id': hardwareId,
           'platform': platform ?? Platform.operatingSystem,
+          'platform_version': Platform.operatingSystemVersion,
+          'client_version': AppVersion.version,
           'hostname': hostname,
           if (publicKey != null) 'public_key': publicKey,
         };

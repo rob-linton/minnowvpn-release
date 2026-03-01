@@ -20,12 +20,12 @@ class ClientRepository {
     var whereParams = <String, dynamic>{};
 
     if (status != null) {
-      whereClauses.add('status = @status');
+      whereClauses.add('c.status = @status');
       whereParams['status'] = status;
     }
 
     if (search != null && search.isNotEmpty) {
-      whereClauses.add('(name ILIKE @search OR user_email ILIKE @search OR user_name ILIKE @search)');
+      whereClauses.add('(c.name ILIKE @search OR COALESCE(u.email, c.user_email) ILIKE @search OR COALESCE(u.name, c.user_name) ILIKE @search)');
       whereParams['search'] = '%$search%';
     }
 
@@ -34,7 +34,7 @@ class ClientRepository {
 
     // Get total count (only pass where params, not limit/offset)
     final countResult = await db.execute(
-      'SELECT COUNT(*) FROM clients $whereClause',
+      'SELECT COUNT(*) FROM clients c LEFT JOIN users u ON c.user_id = u.id $whereClause',
       whereParams.isEmpty ? null : whereParams,
     );
     final total = countResult.first[0] as int;
@@ -47,9 +47,13 @@ class ClientRepository {
     };
 
     final result = await db.execute('''
-      SELECT * FROM clients
+      SELECT c.*,
+             COALESCE(u.email, c.user_email) AS user_email,
+             COALESCE(u.name, c.user_name) AS user_name
+      FROM clients c
+      LEFT JOIN users u ON c.user_id = u.id
       $whereClause
-      ORDER BY created_at DESC
+      ORDER BY c.created_at DESC
       LIMIT @limit OFFSET @offset
     ''', queryParams);
 
@@ -66,12 +70,16 @@ class ClientRepository {
     };
   }
 
-  /// Get client by ID
+  /// Get client by ID (joins users table for email/name)
   Future<Client?> getById(String id) async {
-    final result = await db.execute(
-      'SELECT * FROM clients WHERE id = @id',
-      {'id': id},
-    );
+    final result = await db.execute('''
+      SELECT c.*,
+             COALESCE(u.email, c.user_email) AS user_email,
+             COALESCE(u.name, c.user_name) AS user_name
+      FROM clients c
+      LEFT JOIN users u ON c.user_id = u.id
+      WHERE c.id = @id
+    ''', {'id': id});
 
     if (result.isEmpty) return null;
     return Client.fromRow(result.first.toColumnMap());

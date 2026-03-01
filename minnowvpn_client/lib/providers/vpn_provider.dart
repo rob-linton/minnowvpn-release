@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/credential_storage.dart';
 import '../services/ipc_client.dart';
 import '../services/update_service.dart';
 import '../services/enrollment_service.dart';
@@ -237,18 +239,17 @@ class VpnNotifier extends StateNotifier<VpnState> {
   }
 
   /// Handle config update from server
-  void _onConfigUpdated(String newConfig) {
-    // Persist the new config
-    _persistConfig(newConfig);
+  void _onConfigUpdated(String newConfig) async {
+    // Ensure private key is present (server omits it for client-key devices)
+    final fullConfig = await _ensurePrivateKey(newConfig);
+    _persistConfig(fullConfig);
 
     // If currently connected, reconnect with new config
     if (state.status.isConnected && state.isDaemonConnected) {
-      // Store the new config and reconnect
-      state = state.copyWith(savedConfig: newConfig);
-      _reconnectWithNewConfig(newConfig);
+      state = state.copyWith(savedConfig: fullConfig);
+      _reconnectWithNewConfig(fullConfig);
     } else {
-      // Just save the new config for next connection
-      state = state.copyWith(savedConfig: newConfig);
+      state = state.copyWith(savedConfig: fullConfig);
     }
   }
 
@@ -256,6 +257,49 @@ class VpnNotifier extends StateNotifier<VpnState> {
   Future<void> _persistConfig(String config) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_configKey, config);
+  }
+
+  /// Ensure config has a valid PrivateKey line by reading from CredentialStorage.
+  /// Server returns configs without PrivateKey for client-key devices.
+  /// Also handles configs with invalid/corrupt PrivateKey values.
+  Future<String> _ensurePrivateKey(String config) async {
+    // Check if config already has a valid PrivateKey (base64, 32 bytes)
+    final pkRegex = RegExp(r'PrivateKey\s*=\s*(.+)');
+    final pkMatch = pkRegex.firstMatch(config);
+    if (pkMatch != null) {
+      final keyValue = pkMatch.group(1)?.trim() ?? '';
+      if (_isValidWireGuardKey(keyValue)) {
+        return config; // Already has a valid key
+      }
+      // Has PrivateKey but invalid — strip it so we can re-add from storage
+      debugPrint('_ensurePrivateKey: existing key is invalid (len=${keyValue.length}), replacing from storage');
+      config = config.replaceFirst(pkRegex, '').replaceAll(RegExp(r'\n\n+'), '\n');
+    }
+
+    // No valid PrivateKey — try to inject from CredentialStorage
+    final privateKey = await CredentialStorage.instance.getWgPrivateKey();
+    if (privateKey == null) {
+      debugPrint('_ensurePrivateKey: no key in CredentialStorage, cannot fix config');
+      return config;
+    }
+
+    debugPrint('_ensurePrivateKey: injecting key from CredentialStorage');
+    final interfacePattern = RegExp(r'\[Interface\]\r?\n');
+    final match = interfacePattern.firstMatch(config);
+    if (match != null) {
+      return '${config.substring(0, match.end)}PrivateKey = $privateKey\n${config.substring(match.end)}';
+    }
+    return '[Interface]\nPrivateKey = $privateKey\n$config';
+  }
+
+  /// Validate a WireGuard key: must be valid base64 decoding to exactly 32 bytes.
+  bool _isValidWireGuardKey(String key) {
+    try {
+      final bytes = base64.decode(key);
+      return bytes.length == 32;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Reconnect with new config (for seamless config updates)
@@ -329,7 +373,11 @@ class VpnNotifier extends StateNotifier<VpnState> {
 
     debugPrint('Auto-connect: sending connect to daemon');
     try {
-      await _client.connectVpn(config);
+      final fullConfig = await _ensurePrivateKey(config);
+      // Log whether config has PrivateKey (don't log the value)
+      final hasKey = RegExp(r'PrivateKey\s*=\s*\S+').hasMatch(fullConfig);
+      debugPrint('Auto-connect: config has PrivateKey=$hasKey, length=${fullConfig.length}');
+      await _client.connectVpn(fullConfig);
     } catch (e) {
       debugPrint('Auto-connect: $e (daemon will retry)');
     }

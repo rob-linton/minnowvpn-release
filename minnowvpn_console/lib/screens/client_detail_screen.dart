@@ -409,6 +409,7 @@ class ClientDetailScreen extends ConsumerWidget {
           ),
           Expanded(
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: copyValue != null
@@ -426,15 +427,20 @@ class ClientDetailScreen extends ConsumerWidget {
                         ),
                 ),
                 if (copyable && value != '-')
-                  IconButton(
-                    icon: const Icon(Icons.copy, size: 16),
-                    tooltip: 'Copy',
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: textToCopy));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Copied to clipboard')),
-                      );
-                    },
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: IconButton(
+                      icon: const Icon(Icons.copy, size: 16),
+                      tooltip: 'Copy',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: textToCopy));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Copied to clipboard')),
+                        );
+                      },
+                    ),
                   ),
               ],
             ),
@@ -548,7 +554,7 @@ class ClientDetailScreen extends ConsumerWidget {
   }
 
   String _formatDateTime(DateTime dt) {
-    return '${dt.month}/${dt.day}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return '${dt.month}/${dt.day}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')} UTC';
   }
 
   String _formatLastSeen(DateTime? lastSeen) {
