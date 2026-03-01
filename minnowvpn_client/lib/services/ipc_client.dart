@@ -94,9 +94,6 @@ class IpcClient {
   /// Maximum SSE buffer size (1MB) to prevent memory exhaustion
   static const int _maxSseBufferSize = 1024 * 1024;
 
-  /// Maximum SSE reconnection attempts before giving up
-  static const int _maxReconnectAttempts = 10;
-
   final String host;
   final int port;
   String? _authToken;
@@ -110,6 +107,7 @@ class IpcClient {
   final StreamController<bool> _connectionController = StreamController.broadcast();
   final StreamController<ConfigUpdateNotification> _configUpdatedController = StreamController.broadcast();
   final StreamController<ConfigUpdateFailedNotification> _configUpdateFailedController = StreamController.broadcast();
+  final StreamController<Map<String, dynamic>> _autoConnectRetryController = StreamController.broadcast();
 
   IpcClient({this.host = '127.0.0.1', this.port = defaultPort});
 
@@ -121,6 +119,9 @@ class IpcClient {
 
   /// Stream of config update success notifications
   Stream<ConfigUpdateNotification> get configUpdatedStream => _configUpdatedController.stream;
+
+  /// Stream of auto-connect retry events from daemon
+  Stream<Map<String, dynamic>> get autoConnectRetryStream => _autoConnectRetryController.stream;
 
   /// Stream of config update failure notifications
   Stream<ConfigUpdateFailedNotification> get configUpdateFailedStream => _configUpdateFailedController.stream;
@@ -251,13 +252,6 @@ class IpcClient {
   Future<void> _connectSse() async {
     if (_sseClient == null || _authToken == null || !_sseRunning) return;
 
-    // Check reconnection limit
-    if (_sseReconnectAttempts >= _maxReconnectAttempts) {
-      debugPrint('SSE: Max reconnection attempts reached, giving up');
-      _connectionController.add(false);
-      return;
-    }
-
     try {
       final request = await _sseClient!.getUrl(Uri.parse('$_baseUrl/events'));
       request.headers.set('Authorization', 'Bearer $_authToken');
@@ -293,14 +287,13 @@ class IpcClient {
     }
   }
 
-  /// Schedule SSE reconnection with exponential backoff
+  /// Schedule SSE reconnection with exponential backoff (infinite retries)
   void _scheduleReconnect() {
     _sseReconnectAttempts++;
 
-    if (_sseReconnectAttempts >= _maxReconnectAttempts) {
-      debugPrint('SSE: Max reconnection attempts reached');
-      _connectionController.add(false);
-      return;
+    // Log every 10 attempts to show we're still trying
+    if (_sseReconnectAttempts % 10 == 0) {
+      debugPrint('SSE: Reconnection attempt #$_sseReconnectAttempts (delay: ${_sseReconnectDelay.inSeconds}s)');
     }
 
     // Exponential backoff: 5s, 10s, 20s, 40s, 60s (capped)
@@ -371,6 +364,11 @@ class IpcClient {
         break;
       case 'config_update_failed':
         _configUpdateFailedController.add(ConfigUpdateFailedNotification.fromJson(params));
+        break;
+      case 'auto_connect_retry':
+        // Dispatch to separate stream (not _statusController) to avoid
+        // triggering heartbeat side effects in _handleStatusChange
+        _autoConnectRetryController.add(params);
         break;
     }
   }
@@ -485,6 +483,7 @@ class IpcClient {
     _connectionController.close();
     _configUpdatedController.close();
     _configUpdateFailedController.close();
+    _autoConnectRetryController.close();
   }
 }
 

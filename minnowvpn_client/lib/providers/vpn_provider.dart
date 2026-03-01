@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,6 +34,7 @@ class VpnState {
   final bool isLoading;
   final String? error;
   final String? savedConfig;
+  final bool userDisconnected;
 
   const VpnState({
     this.isDaemonConnected = false,
@@ -40,6 +42,7 @@ class VpnState {
     this.isLoading = false,
     this.error,
     this.savedConfig,
+    this.userDisconnected = false,
   }) : status = status ?? const _DefaultVpnStatus();
 
   VpnState copyWith({
@@ -48,6 +51,7 @@ class VpnState {
     bool? isLoading,
     String? error,
     String? savedConfig,
+    bool? userDisconnected,
     bool clearError = false,
   }) {
     return VpnState(
@@ -56,6 +60,7 @@ class VpnState {
       isLoading: isLoading ?? this.isLoading,
       error: clearError ? null : (error ?? this.error),
       savedConfig: savedConfig ?? this.savedConfig,
+      userDisconnected: userDisconnected ?? this.userDisconnected,
     );
   }
 }
@@ -91,14 +96,17 @@ class _DefaultVpnStatus implements VpnStatus {
 /// Notifier for VPN state management
 class VpnNotifier extends StateNotifier<VpnState> {
   static const _configKey = 'vpn_saved_config';
+  static const _userDisconnectedKey = 'vpn_user_disconnected';
 
   final IpcClient _client;
   final EnrollmentService? _enrollment;
   StreamSubscription<bool>? _connectionSub;
   StreamSubscription<VpnStatus>? _statusSub;
+  StreamSubscription<Map<String, dynamic>>? _autoConnectRetrySub;
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
   VpnConnectionState? _previousState;
+  int _daemonReconnectAttempts = 0;
 
   VpnNotifier(this._client, {EnrollmentService? enrollment})
       : _enrollment = enrollment,
@@ -107,17 +115,22 @@ class VpnNotifier extends StateNotifier<VpnState> {
   }
 
   Future<void> _init() async {
-    // Load saved config from SharedPreferences
+    // Load saved config and user-disconnected flag from SharedPreferences
     final prefs = await SharedPreferences.getInstance();
     final savedConfig = prefs.getString(_configKey);
+    final userDisconnected = prefs.getBool(_userDisconnectedKey) ?? false;
     if (savedConfig != null && savedConfig.isNotEmpty) {
-      state = state.copyWith(savedConfig: savedConfig);
+      state = state.copyWith(savedConfig: savedConfig, userDisconnected: userDisconnected);
+    } else {
+      state = state.copyWith(userDisconnected: userDisconnected);
     }
 
     // Listen to daemon connection state
     _connectionSub = _client.connectionStream.listen((connected) {
       state = state.copyWith(isDaemonConnected: connected);
-      if (!connected) {
+      if (connected) {
+        _daemonReconnectAttempts = 0;
+      } else {
         _scheduleReconnect();
       }
     });
@@ -126,6 +139,15 @@ class VpnNotifier extends StateNotifier<VpnState> {
     _statusSub = _client.statusStream.listen((status) {
       _handleStatusChange(status);
       state = state.copyWith(status: status, clearError: true);
+    });
+
+    // Listen to auto-connect retry events (separate from status to avoid heartbeat side effects)
+    _autoConnectRetrySub = _client.autoConnectRetryStream.listen((params) {
+      final attempt = params['attempt'] ?? 0;
+      final nextRetrySecs = params['next_retry_secs'] ?? 0;
+      final error = params['error'] ?? 'Unknown error';
+      debugPrint('Auto-connect retry #$attempt (next in ${nextRetrySecs}s): $error');
+      state = state.copyWith(error: 'Reconnecting (attempt #$attempt)...');
     });
 
     // Listen to config updates from update service
@@ -249,10 +271,15 @@ class VpnNotifier extends StateNotifier<VpnState> {
     }
   }
 
-  /// Schedule a reconnection attempt
+  /// Schedule a reconnection attempt with exponential backoff
   void _scheduleReconnect() {
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer(const Duration(seconds: 5), () {
+    _daemonReconnectAttempts++;
+    const delays = [2, 5, 10, 30, 60];
+    final idx = (_daemonReconnectAttempts - 1).clamp(0, delays.length - 1);
+    final delaySecs = delays[idx];
+    debugPrint('Daemon reconnect: attempt #$_daemonReconnectAttempts (delay: ${delaySecs}s)');
+    _reconnectTimer = Timer(Duration(seconds: delaySecs), () {
       if (!state.isDaemonConnected) {
         connectToDaemon();
       }
@@ -265,9 +292,11 @@ class VpnNotifier extends StateNotifier<VpnState> {
     final success = await _client.connect();
 
     if (success) {
+      _daemonReconnectAttempts = 0;
       state = state.copyWith(isDaemonConnected: true, isLoading: false, clearError: true);
-      // Fetch initial status
+      // Fetch initial status, then check if we should auto-connect
       await refreshStatus();
+      await _checkAutoConnect();
     } else {
       state = state.copyWith(
         isDaemonConnected: false,
@@ -290,6 +319,22 @@ class VpnNotifier extends StateNotifier<VpnState> {
     }
   }
 
+  /// Check if we should auto-connect (fallback for when daemon doesn't have state)
+  Future<void> _checkAutoConnect() async {
+    final config = state.savedConfig;
+    if (config == null || config.isEmpty) return;
+    if (state.userDisconnected) return;
+    if (state.status.isConnected || state.status.isTransitioning) return;
+    if (!state.isDaemonConnected) return;
+
+    debugPrint('Auto-connect: sending connect to daemon');
+    try {
+      await _client.connectVpn(config);
+    } catch (e) {
+      debugPrint('Auto-connect: $e (daemon will retry)');
+    }
+  }
+
   /// Connect to VPN
   Future<void> connect(String config) async {
     if (!state.isDaemonConnected) {
@@ -297,12 +342,15 @@ class VpnNotifier extends StateNotifier<VpnState> {
       return;
     }
 
-    // Persist config first
+    // Clear user-disconnected flag and persist config
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_userDisconnectedKey, false);
     await _persistConfig(config);
 
     state = state.copyWith(
       isLoading: true,
       savedConfig: config,
+      userDisconnected: false,
       clearError: true,
     );
 
@@ -330,7 +378,11 @@ class VpnNotifier extends StateNotifier<VpnState> {
       return;
     }
 
-    state = state.copyWith(isLoading: true, clearError: true);
+    // Set user-disconnected flag to prevent auto-reconnect
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_userDisconnectedKey, true);
+
+    state = state.copyWith(isLoading: true, userDisconnected: true, clearError: true);
 
     try {
       await _client.disconnectVpn();
@@ -364,6 +416,7 @@ class VpnNotifier extends StateNotifier<VpnState> {
   Future<void> clearConfig() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_configKey);
+    await prefs.remove(_userDisconnectedKey);
     state = VpnState(
       isDaemonConnected: state.isDaemonConnected,
       status: state.status,
@@ -374,6 +427,7 @@ class VpnNotifier extends StateNotifier<VpnState> {
   void dispose() {
     _connectionSub?.cancel();
     _statusSub?.cancel();
+    _autoConnectRetrySub?.cancel();
     _reconnectTimer?.cancel();
     _heartbeatTimer?.cancel();
     super.dispose();
