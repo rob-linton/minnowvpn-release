@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/api_client.dart';
 import '../services/credential_storage.dart';
+import '../services/crypto_service.dart';
 import '../services/ipc_client.dart';
 import '../services/update_service.dart';
 import '../services/enrollment_service.dart';
@@ -277,13 +279,39 @@ class VpnNotifier extends StateNotifier<VpnState> {
     }
 
     // No valid PrivateKey — try to inject from CredentialStorage
-    final privateKey = await CredentialStorage.instance.getWgPrivateKey();
+    var privateKey = await CredentialStorage.instance.getWgPrivateKey();
+
+    // If no key in storage either, auto-rotate: generate new keypair and
+    // tell the server so it updates the device record (no duplicate created
+    // because the device token identifies the existing client).
+    if (privateKey == null && ApiClient.instance.isEnrolled) {
+      debugPrint('_ensurePrivateKey: key lost, generating new keypair and rotating on server');
+      try {
+        final keyPair = await CryptoService.generateKeyPair();
+        final newConfig = await ApiClient.instance.rotateKey(keyPair.publicKey);
+        if (newConfig != null) {
+          // Store the new private key and use the fresh config from server
+          await CredentialStorage.instance.setWgPrivateKey(keyPair.privateKey);
+          privateKey = keyPair.privateKey;
+          // Use the server's fresh config (strip any PrivateKey just in case)
+          config = newConfig.replaceFirst(RegExp(r'PrivateKey\s*=\s*.+\n?'), '');
+          debugPrint('_ensurePrivateKey: key rotated successfully');
+        }
+      } catch (e) {
+        debugPrint('_ensurePrivateKey: key rotation failed: $e');
+      }
+    }
+
     if (privateKey == null) {
-      debugPrint('_ensurePrivateKey: no key in CredentialStorage, cannot fix config');
+      debugPrint('_ensurePrivateKey: no key available, cannot fix config');
       return config;
     }
 
-    debugPrint('_ensurePrivateKey: injecting key from CredentialStorage');
+    return _injectPrivateKey(config, privateKey);
+  }
+
+  /// Inject a PrivateKey line into a WireGuard config after [Interface].
+  String _injectPrivateKey(String config, String privateKey) {
     final interfacePattern = RegExp(r'\[Interface\]\r?\n');
     final match = interfacePattern.firstMatch(config);
     if (match != null) {
@@ -377,6 +405,11 @@ class VpnNotifier extends StateNotifier<VpnState> {
       // Log whether config has PrivateKey (don't log the value)
       final hasKey = RegExp(r'PrivateKey\s*=\s*\S+').hasMatch(fullConfig);
       debugPrint('Auto-connect: config has PrivateKey=$hasKey, length=${fullConfig.length}');
+      // Persist the fixed config (key may have been rotated/injected)
+      if (fullConfig != config) {
+        await _persistConfig(fullConfig);
+        state = state.copyWith(savedConfig: fullConfig);
+      }
       await _client.connectVpn(fullConfig);
     } catch (e) {
       debugPrint('Auto-connect: $e (daemon will retry)');

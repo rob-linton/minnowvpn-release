@@ -184,6 +184,49 @@ class ClientService {
     );
   }
 
+  /// Rotate a client-key device's public key and return fresh config.
+  /// Used when the client loses its private key and generates a new keypair.
+  /// Returns the WireGuard config (without PrivateKey — client holds it).
+  Future<String?> rotateClientKey(String id, String newPublicKey) async {
+    final client = await clientRepo.getById(id);
+    if (client == null) return null;
+
+    final serverConfig = await serverConfigRepo.get();
+    if (serverConfig == null) {
+      throw Exception('Server configuration not initialized');
+    }
+
+    // Generate a new preshared key
+    final presharedKey = await keyService.generatePresharedKey();
+
+    // Update keys: new public key, empty private key (client-key model)
+    final updated = await clientRepo.updateKeys(
+      id,
+      publicKey: newPublicKey,
+      privateKeyEnc: '',
+      presharedKey: presharedKey,
+    );
+    if (updated == null) return null;
+
+    // Build config without PrivateKey (client holds it)
+    final config = StringBuffer();
+    config.writeln('[Interface]');
+    config.writeln('Address = ${updated.assignedIp}/32');
+    if (serverConfig.dnsServers != null && serverConfig.dnsServers!.isNotEmpty) {
+      config.writeln('DNS = ${serverConfig.dnsServers!.join(', ')}');
+    }
+    config.writeln('MTU = ${serverConfig.mtu}');
+    config.writeln();
+    config.writeln('[Peer]');
+    config.writeln('PublicKey = ${serverConfig.publicKey}');
+    config.writeln('PresharedKey = $presharedKey');
+    config.writeln('AllowedIPs = ${updated.allowedIps.join(', ')}');
+    config.writeln('Endpoint = ${serverConfig.endpoint}');
+    config.writeln('PersistentKeepalive = 25');
+
+    return config.toString();
+  }
+
   /// Generate QR code PNG image for a client config
   Future<Uint8List?> generateQrCode(String id) async {
     final config = await generateConfigFile(id);

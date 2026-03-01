@@ -57,10 +57,12 @@ class EnrollmentRoutes {
       router.get('/config', auth.addHandler(_getConfig));
       router.get('/config/version', auth.addHandler(_getConfigVersion));
       router.post('/heartbeat', auth.addHandler(_heartbeat));
+      router.post('/rotate-key', auth.addHandler(_rotateKey));
     } else {
       router.get('/config', _getConfig);
       router.get('/config/version', _getConfigVersion);
       router.post('/heartbeat', _heartbeat);
+      router.post('/rotate-key', _rotateKey);
     }
 
     return router;
@@ -784,6 +786,84 @@ class EnrollmentRoutes {
         'bytes_received': bytesReceived,
       },
     );
+  }
+
+  /// Rotate client key — generate new keypair on client side, send new public key
+  /// POST /api/v1/enrollment/rotate-key
+  ///
+  /// Body: { "public_key": "base64-encoded-32-bytes" }
+  /// Returns: { "config": "[Interface]..." }
+  Future<Response> _rotateKey(Request request) async {
+    try {
+      final clientId = request.context['clientId'] as String?;
+      if (clientId == null) {
+        return Response(401,
+            body: jsonEncode({'error': 'Device authentication required'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      final body = await request.readAsString();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+      final newPublicKey = data['public_key'] as String?;
+
+      if (newPublicKey == null || newPublicKey.isEmpty) {
+        return Response(400,
+            body: jsonEncode({'error': 'public_key is required'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      // Validate the public key (base64, 32 bytes)
+      try {
+        final keyBytes = base64.decode(newPublicKey);
+        if (keyBytes.length != 32) {
+          return Response(400,
+              body: jsonEncode({'error': 'Invalid public key: must be 32 bytes (X25519)'}),
+              headers: {'content-type': 'application/json'});
+        }
+      } catch (e) {
+        return Response(400,
+            body: jsonEncode({'error': 'Invalid public key: not valid base64'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      // Rotate key and get new config
+      final config = await clientService.rotateClientKey(clientId, newPublicKey);
+      if (config == null) {
+        return Response(404,
+            body: jsonEncode({'error': 'Client not found'}),
+            headers: {'content-type': 'application/json'});
+      }
+
+      // Sync updated peer to VPN daemon (best-effort)
+      await _syncAddPeerToDaemon(clientId);
+
+      // Audit log
+      await logRepo.auditLog(
+        actorType: 'client',
+        actorId: clientId,
+        eventType: 'CLIENT_KEY_ROTATED',
+        severity: 'INFO',
+        resourceType: 'client',
+        resourceId: clientId,
+        details: {'reason': 'client_key_lost'},
+        ipAddress: request.headers['x-forwarded-for'] ?? request.headers['x-real-ip'],
+      );
+
+      return Response.ok(
+        jsonEncode({'config': config}),
+        headers: {'content-type': 'application/json'},
+      );
+    } catch (e) {
+      await logRepo.errorLog(
+        severity: 'ERROR',
+        component: 'enrollment',
+        message: 'Failed to rotate client key: $e',
+      );
+      return Response.internalServerError(
+        body: jsonEncode({'error': 'Failed to rotate key: $e'}),
+        headers: {'content-type': 'application/json'},
+      );
+    }
   }
 
   /// Update client online status in Redis

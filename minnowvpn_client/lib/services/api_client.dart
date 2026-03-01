@@ -173,6 +173,19 @@ class ApiClient {
     }
   }
 
+  /// Rotate the device's WireGuard public key on the server.
+  /// Returns the new config (without PrivateKey) on success, null on failure.
+  Future<String?> rotateKey(String publicKey) async {
+    final response = await post('/api/v1/enrollment/rotate-key', body: {
+      'public_key': publicKey,
+    });
+
+    if (response.isSuccess && response.data is Map) {
+      return response.data['config'] as String?;
+    }
+    return null;
+  }
+
   void dispose() {
     _httpClient?.close();
   }
