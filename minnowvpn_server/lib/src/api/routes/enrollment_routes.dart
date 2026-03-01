@@ -826,6 +826,10 @@ class EnrollmentRoutes {
             headers: {'content-type': 'application/json'});
       }
 
+      // Get old public key before rotation (needed to remove stale daemon peer)
+      final oldClient = await clientRepo.getById(clientId);
+      final oldPublicKey = oldClient?.publicKey;
+
       // Rotate key and get new config
       final config = await clientService.rotateClientKey(clientId, newPublicKey);
       if (config == null) {
@@ -834,7 +838,15 @@ class EnrollmentRoutes {
             headers: {'content-type': 'application/json'});
       }
 
-      // Sync updated peer to VPN daemon (best-effort)
+      // Sync to VPN daemon: remove old peer, add new one (best-effort)
+      if (vpnDaemonClient != null && oldPublicKey != null) {
+        try {
+          if (!vpnDaemonClient!.isConnected) await vpnDaemonClient!.connect();
+          await vpnDaemonClient!.removePeer(oldPublicKey);
+        } catch (e) {
+          print('Warning: Could not remove old peer from VPN daemon: $e');
+        }
+      }
       await _syncAddPeerToDaemon(clientId);
 
       // Audit log
