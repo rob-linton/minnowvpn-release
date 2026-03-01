@@ -640,6 +640,8 @@ class EnrollmentService {
         'vpn_ip': vpnIp,
         'bytes_sent': bytesSent,
         'bytes_received': bytesReceived,
+        'client_version': AppVersion.version,
+        'platform_version': Platform.operatingSystemVersion,
       },
     );
   }
@@ -653,6 +655,8 @@ class EnrollmentService {
       body: {
         'event': 'connected',
         'vpn_ip': vpnIp,
+        'client_version': AppVersion.version,
+        'platform_version': Platform.operatingSystemVersion,
       },
     );
   }

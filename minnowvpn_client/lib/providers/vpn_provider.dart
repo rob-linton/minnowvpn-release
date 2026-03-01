@@ -265,8 +265,9 @@ class VpnNotifier extends StateNotifier<VpnState> {
   /// Server returns configs without PrivateKey for client-key devices.
   /// Also handles configs with invalid/corrupt PrivateKey values.
   Future<String> _ensurePrivateKey(String config) async {
-    // Check if config already has a valid PrivateKey (base64, 32 bytes)
-    final pkRegex = RegExp(r'PrivateKey\s*=\s*(.+)');
+    // Check if config already has a valid PrivateKey (base64, 32 bytes).
+    // Use [ \t]* instead of \s* to avoid matching across newlines.
+    final pkRegex = RegExp(r'PrivateKey[ \t]*=[ \t]*(.+)');
     final pkMatch = pkRegex.firstMatch(config);
     if (pkMatch != null) {
       final keyValue = pkMatch.group(1)?.trim() ?? '';
@@ -274,9 +275,12 @@ class VpnNotifier extends StateNotifier<VpnState> {
         return config; // Already has a valid key
       }
       // Has PrivateKey but invalid — strip it so we can re-add from storage
-      debugPrint('_ensurePrivateKey: existing key is invalid (len=${keyValue.length}), replacing from storage');
+      debugPrint('_ensurePrivateKey: existing key is invalid (len=${keyValue.length}), replacing');
       config = config.replaceFirst(pkRegex, '').replaceAll(RegExp(r'\n\n+'), '\n');
     }
+
+    // Also strip any empty PrivateKey lines (e.g., "PrivateKey = \n")
+    config = config.replaceAll(RegExp(r'PrivateKey[ \t]*=[ \t]*\n'), '');
 
     // No valid PrivateKey — try to inject from CredentialStorage
     var privateKey = await CredentialStorage.instance.getWgPrivateKey();
@@ -294,7 +298,7 @@ class VpnNotifier extends StateNotifier<VpnState> {
           await CredentialStorage.instance.setWgPrivateKey(keyPair.privateKey);
           privateKey = keyPair.privateKey;
           // Use the server's fresh config (strip any PrivateKey just in case)
-          config = newConfig.replaceFirst(RegExp(r'PrivateKey\s*=\s*.+\n?'), '');
+          config = newConfig.replaceFirst(RegExp(r'PrivateKey[ \t]*=[ \t]*.+\n?'), '');
           debugPrint('_ensurePrivateKey: key rotated successfully');
         }
       } catch (e) {
@@ -328,6 +332,38 @@ class VpnNotifier extends StateNotifier<VpnState> {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Validate that a WireGuard config has all required fields.
+  bool _isValidConfig(String config) {
+    return config.contains('[Interface]') &&
+        RegExp(r'Address\s*=').hasMatch(config) &&
+        config.contains('[Peer]') &&
+        RegExp(r'Endpoint\s*=').hasMatch(config);
+  }
+
+  /// Fetch a fresh config from the server when the saved config is corrupt.
+  /// Returns null if fetch fails or client is not enrolled.
+  Future<String?> _fetchFreshConfig() async {
+    if (!ApiClient.instance.isEnrolled) return null;
+
+    debugPrint('Fetching fresh config from server...');
+    try {
+      final response = await ApiClient.instance.get('/api/v1/enrollment/config');
+      if (response.isSuccess && response.data is String) {
+        final config = response.data as String;
+        if (_isValidConfig(config)) {
+          debugPrint('Fresh config fetched successfully (length=${config.length})');
+          return config;
+        }
+        debugPrint('Fresh config from server is also invalid');
+      } else {
+        debugPrint('Failed to fetch config: ${response.error}');
+      }
+    } catch (e) {
+      debugPrint('Failed to fetch fresh config: $e');
+    }
+    return null;
   }
 
   /// Reconnect with new config (for seamless config updates)
@@ -393,23 +429,45 @@ class VpnNotifier extends StateNotifier<VpnState> {
 
   /// Check if we should auto-connect (fallback for when daemon doesn't have state)
   Future<void> _checkAutoConnect() async {
-    final config = state.savedConfig;
+    var config = state.savedConfig;
     if (config == null || config.isEmpty) return;
     if (state.userDisconnected) return;
     if (state.status.isConnected || state.status.isTransitioning) return;
     if (!state.isDaemonConnected) return;
 
-    debugPrint('Auto-connect: sending connect to daemon');
-    try {
-      final fullConfig = await _ensurePrivateKey(config);
-      // Log whether config has PrivateKey (don't log the value)
-      final hasKey = RegExp(r'PrivateKey\s*=\s*\S+').hasMatch(fullConfig);
-      debugPrint('Auto-connect: config has PrivateKey=$hasKey, length=${fullConfig.length}');
-      // Persist the fixed config (key may have been rotated/injected)
-      if (fullConfig != config) {
-        await _persistConfig(fullConfig);
-        state = state.copyWith(savedConfig: fullConfig);
+    debugPrint('Auto-connect: starting');
+
+    // Step 1: If saved config is corrupt, replace it with a fresh one from server
+    if (!_isValidConfig(config)) {
+      debugPrint('Auto-connect: saved config invalid (length=${config.length}), fetching fresh');
+      final freshConfig = await _fetchFreshConfig();
+      if (freshConfig != null) {
+        config = freshConfig;
+      } else {
+        debugPrint('Auto-connect: cannot recover corrupt config, aborting');
+        return;
       }
+    }
+
+    // Step 2: Ensure PrivateKey is present and valid
+    final fullConfig = await _ensurePrivateKey(config);
+
+    // Step 3: Final safety check — never send invalid config to daemon
+    if (!_isValidConfig(fullConfig)) {
+      debugPrint('Auto-connect: config invalid after key injection (length=${fullConfig.length}), aborting');
+      return;
+    }
+
+    final hasKey = RegExp(r'PrivateKey[ \t]*=[ \t]*\S+').hasMatch(fullConfig);
+    debugPrint('Auto-connect: sending config (PrivateKey=$hasKey, length=${fullConfig.length})');
+
+    // Persist if changed
+    if (fullConfig != state.savedConfig) {
+      await _persistConfig(fullConfig);
+      state = state.copyWith(savedConfig: fullConfig);
+    }
+
+    try {
       await _client.connectVpn(fullConfig);
     } catch (e) {
       debugPrint('Auto-connect: $e (daemon will retry)');
