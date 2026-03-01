@@ -163,7 +163,7 @@ class AuthRoutes {
       // Rate limiting: 5 attempts per minute per IP
       final ip = request.headers['x-forwarded-for'] ??
           request.headers['x-real-ip'] ??
-          'unknown';
+          '127.0.0.1';
 
       if (redis != null && redis!.isConnected) {
         final rateLimitKey = 'ratelimit:login:${ip.replaceAll(RegExp(r'[^a-zA-Z0-9.:]'), '_')}';

@@ -25,6 +25,12 @@ class CredentialStorage {
   static const _userProfileKey = '${_keyPrefix}user_profile';
   static const _userDeviceIdKey = '${_keyPrefix}user_device_id';
 
+  // Client-side WireGuard keys (private key never leaves device)
+  static const _wgPrivateKeyKey = '${_keyPrefix}wg_private_key';
+
+  // Dynamic server URL (user-entered, persisted across sessions)
+  static const _serverUrlKey = '${_keyPrefix}server_url';
+
   final FlutterSecureStorage _storage;
 
   static final CredentialStorage _instance = CredentialStorage._();
@@ -179,6 +185,39 @@ class CredentialStorage {
   /// Store user device ID
   Future<void> setUserDeviceId(String deviceId) async {
     await _storage.write(key: _userDeviceIdKey, value: deviceId);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // CLIENT-SIDE WIREGUARD KEYS
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Store client-generated WireGuard private key (never sent to server)
+  Future<void> setWgPrivateKey(String key) async {
+    await _storage.write(key: _wgPrivateKeyKey, value: key);
+  }
+
+  /// Get stored WireGuard private key
+  Future<String?> getWgPrivateKey() async {
+    return _storage.read(key: _wgPrivateKeyKey);
+  }
+
+  /// Clear stored WireGuard private key
+  Future<void> clearWgPrivateKey() async {
+    await _storage.delete(key: _wgPrivateKeyKey);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // SERVER URL
+  // ═══════════════════════════════════════════════════════════════════
+
+  /// Store the user-entered server URL
+  Future<void> setServerUrl(String url) async {
+    await _storage.write(key: _serverUrlKey, value: url);
+  }
+
+  /// Get stored server URL
+  Future<String?> getServerUrl() async {
+    return _storage.read(key: _serverUrlKey);
   }
 
   // ═══════════════════════════════════════════════════════════════════

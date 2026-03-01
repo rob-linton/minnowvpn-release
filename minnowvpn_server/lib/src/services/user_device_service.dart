@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:logging/logging.dart';
 
 import '../database/database.dart';
@@ -14,6 +16,7 @@ class DeviceProvisionRequest {
   final String? platformVersion;
   final String? clientVersion;
   final String? hostname;
+  final String? publicKey; // Client-provided X25519 public key (base64)
 
   DeviceProvisionRequest({
     required this.hardwareId,
@@ -21,6 +24,7 @@ class DeviceProvisionRequest {
     this.platformVersion,
     this.clientVersion,
     this.hostname,
+    this.publicKey,
   });
 
   factory DeviceProvisionRequest.fromJson(Map<String, dynamic> json) {
@@ -30,6 +34,7 @@ class DeviceProvisionRequest {
       platformVersion: json['platform_version'] as String?,
       clientVersion: json['client_version'] as String?,
       hostname: json['hostname'] as String?,
+      publicKey: json['public_key'] as String?,
     );
   }
 }
@@ -101,7 +106,11 @@ class UserDeviceService {
 
         // Check if keys are expired and need regeneration
         if (existingDevice.isKeyExpired) {
-          return await _regenerateKeysForDevice(existingDevice, generateConfig);
+          return await _regenerateKeysForDevice(
+            existingDevice,
+            generateConfig,
+            newPublicKey: deviceInfo.publicKey,
+          );
         }
 
         // Generate config if requested
@@ -155,9 +164,34 @@ class UserDeviceService {
       );
     }
 
-    // Generate WireGuard key pair
-    final (privateKey, publicKey) = await keyService.generateKeyPair();
-    final privateKeyEnc = await keyService.encryptPrivateKey(privateKey);
+    // Generate or use client-provided WireGuard keys
+    String publicKey;
+    String privateKeyEnc;
+    if (deviceInfo.publicKey != null) {
+      // Validate client-provided public key: must be valid base64, exactly 32 bytes
+      try {
+        final keyBytes = base64.decode(deviceInfo.publicKey!);
+        if (keyBytes.length != 32) {
+          return DeviceProvisionResult.failure(
+            errorCode: 'INVALID_PUBLIC_KEY',
+            errorMessage: 'Invalid public key: must be 32 bytes (X25519)',
+          );
+        }
+      } catch (e) {
+        return DeviceProvisionResult.failure(
+          errorCode: 'INVALID_PUBLIC_KEY',
+          errorMessage: 'Invalid public key: not valid base64',
+        );
+      }
+      // Client provided their own public key — private key stays on client
+      publicKey = deviceInfo.publicKey!;
+      privateKeyEnc = ''; // Empty — private key never leaves the client device
+    } else {
+      // Legacy flow: server generates everything
+      final (privKey, pubKey) = await keyService.generateKeyPair();
+      publicKey = pubKey;
+      privateKeyEnc = await keyService.encryptPrivateKey(privKey);
+    }
     final presharedKey = await keyService.generatePresharedKey();
 
     // Get next available IP address
@@ -214,14 +248,51 @@ class UserDeviceService {
     );
   }
 
-  /// Regenerate keys for a device with expired keys
+  /// Regenerate keys for a device with expired keys.
+  /// For client-key devices, [newPublicKey] must be provided (from re-login).
   Future<DeviceProvisionResult> _regenerateKeysForDevice(
     Client device,
-    bool generateConfig,
-  ) async {
-    // Generate new WireGuard key pair
-    final (privateKey, publicKey) = await keyService.generateKeyPair();
-    final privateKeyEnc = await keyService.encryptPrivateKey(privateKey);
+    bool generateConfig, {
+    String? newPublicKey,
+  }) async {
+    String publicKey;
+    String privateKeyEnc;
+
+    if (device.privateKeyEnc.isEmpty) {
+      // Client-key model: server doesn't hold the private key
+      if (newPublicKey == null) {
+        // No fresh key provided (e.g. config refresh, not a login)
+        return DeviceProvisionResult.failure(
+          errorCode: 'CLIENT_KEY_EXPIRED',
+          errorMessage:
+              'Device keys have expired. Please sign in again to generate new keys.',
+        );
+      }
+      // Validate the new public key
+      try {
+        final keyBytes = base64.decode(newPublicKey);
+        if (keyBytes.length != 32) {
+          return DeviceProvisionResult.failure(
+            errorCode: 'INVALID_PUBLIC_KEY',
+            errorMessage: 'Invalid public key: must be 32 bytes (X25519)',
+          );
+        }
+      } catch (e) {
+        return DeviceProvisionResult.failure(
+          errorCode: 'INVALID_PUBLIC_KEY',
+          errorMessage: 'Invalid public key: not valid base64',
+        );
+      }
+      // Accept the fresh client-provided key
+      publicKey = newPublicKey;
+      privateKeyEnc = '';
+    } else {
+      // Server-key model: generate new keypair server-side
+      final (privKey, pubKey) = await keyService.generateKeyPair();
+      publicKey = pubKey;
+      privateKeyEnc = await keyService.encryptPrivateKey(privKey);
+    }
+
     final presharedKey = await keyService.generatePresharedKey();
 
     // Calculate new key expiry (TODO: get from device_settings)
@@ -261,13 +332,16 @@ class UserDeviceService {
       final serverConfig = await serverConfigRepo.get();
       if (serverConfig == null) return null;
 
-      // Decrypt private key
-      final privateKey = await keyService.decryptPrivateKey(device.privateKeyEnc);
-
       // Build config
       final config = StringBuffer();
       config.writeln('[Interface]');
-      config.writeln('PrivateKey = $privateKey');
+
+      // Include private key only if server-generated (non-empty)
+      // When client provides its own public key, privateKeyEnc is empty
+      if (device.privateKeyEnc.isNotEmpty) {
+        final privateKey = await keyService.decryptPrivateKey(device.privateKeyEnc);
+        config.writeln('PrivateKey = $privateKey');
+      }
       config.writeln('Address = ${device.assignedIp}/32');
 
       if (serverConfig.dnsServers != null && serverConfig.dnsServers!.isNotEmpty) {

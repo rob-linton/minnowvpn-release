@@ -373,7 +373,7 @@ class AzureADProvider implements SSOProvider {
     final signature = _base64UrlDecode(parts[2]);
 
     final rsaPublicKey = RSAPublicKey(jwk.modulus, jwk.exponent);
-    final signer = Signer('SHA-256/RSA-PKCS1');
+    final signer = RSASigner(SHA256Digest(), '0609608648016503040201');
     signer.init(false, PublicKeyParameter<RSAPublicKey>(rsaPublicKey));
 
     try {

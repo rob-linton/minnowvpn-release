@@ -288,6 +288,11 @@ class MinnowVpnServer {
         userAuthService,
         deviceService: userDeviceService,
         redis: _redis,
+        vpnDaemonClient: vpnDaemonClient,
+        clientRepo: clientRepo,
+        ssoManager: ssoManager,
+        userRepo: userRepo,
+        logRepo: logRepo,
       );
       router.mount('/api/v1/user/auth', userAuthRoutes.router.call);
 

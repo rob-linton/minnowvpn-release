@@ -7,6 +7,51 @@ import 'package:http/http.dart' as http;
 
 import '../services/credential_storage.dart';
 
+/// SSO provider info returned from the server
+class SsoProvider {
+  final String id;
+  final String name;
+
+  const SsoProvider({required this.id, required this.name});
+
+  factory SsoProvider.fromJson(Map<String, dynamic> json) {
+    return SsoProvider(
+      id: json['id'] as String,
+      name: json['name'] as String,
+    );
+  }
+}
+
+/// Device authorization info for SSO device code flow
+class SsoDeviceAuthInfo {
+  final String deviceCode;
+  final String userCode;
+  final String verificationUri;
+  final String? verificationUriComplete;
+  final int expiresIn;
+  final int interval;
+
+  const SsoDeviceAuthInfo({
+    required this.deviceCode,
+    required this.userCode,
+    required this.verificationUri,
+    this.verificationUriComplete,
+    required this.expiresIn,
+    required this.interval,
+  });
+
+  factory SsoDeviceAuthInfo.fromJson(Map<String, dynamic> json) {
+    return SsoDeviceAuthInfo(
+      deviceCode: json['device_code'] as String,
+      userCode: json['user_code'] as String,
+      verificationUri: json['verification_uri'] as String,
+      verificationUriComplete: json['verification_uri_complete'] as String?,
+      expiresIn: json['expires_in'] as int? ?? 600,
+      interval: json['interval'] as int? ?? 5,
+    );
+  }
+}
+
 /// User authentication state
 class UserState {
   final bool isLoading;
@@ -15,7 +60,10 @@ class UserState {
   final String? deviceId;
   final String? wireguardConfig;
   final String? error;
+  final String? errorCode;
   final bool userAuthEnabled;
+  final List<SsoProvider> ssoProviders;
+  final bool isSsoPolling;
 
   const UserState({
     this.isLoading = false,
@@ -24,7 +72,10 @@ class UserState {
     this.deviceId,
     this.wireguardConfig,
     this.error,
+    this.errorCode,
     this.userAuthEnabled = false,
+    this.ssoProviders = const [],
+    this.isSsoPolling = false,
   });
 
   UserState copyWith({
@@ -34,7 +85,10 @@ class UserState {
     String? deviceId,
     String? wireguardConfig,
     String? error,
+    String? errorCode,
     bool? userAuthEnabled,
+    List<SsoProvider>? ssoProviders,
+    bool? isSsoPolling,
     bool clearError = false,
     bool clearProfile = false,
   }) {
@@ -45,7 +99,10 @@ class UserState {
       deviceId: deviceId ?? this.deviceId,
       wireguardConfig: wireguardConfig ?? this.wireguardConfig,
       error: clearError ? null : (error ?? this.error),
+      errorCode: clearError ? null : (errorCode ?? this.errorCode),
       userAuthEnabled: userAuthEnabled ?? this.userAuthEnabled,
+      ssoProviders: ssoProviders ?? this.ssoProviders,
+      isSsoPolling: isSsoPolling ?? this.isSsoPolling,
     );
   }
 }
@@ -53,7 +110,7 @@ class UserState {
 /// Notifier for user authentication state
 class UserNotifier extends StateNotifier<UserState> {
   final CredentialStorage _storage;
-  final String _serverBaseUrl;
+  String _serverBaseUrl; // Mutable — updated when user enters server URL
   Timer? _refreshTimer;
 
   UserNotifier({
@@ -66,6 +123,12 @@ class UserNotifier extends StateNotifier<UserState> {
   }
 
   Future<void> _init() async {
+    // Load persisted server URL if available (overrides compile-time default)
+    final storedUrl = await _storage.getServerUrl();
+    if (storedUrl != null && storedUrl.isNotEmpty) {
+      _serverBaseUrl = storedUrl;
+    }
+
     // Check if user auth is enabled on the server
     await _checkUserAuthEnabled();
 
@@ -112,13 +175,19 @@ class UserNotifier extends StateNotifier<UserState> {
 
   /// Log in with email and password
   Future<bool> login({
+    required String serverUrl,
     required String email,
     required String password,
     String? hardwareId,
     String? platform,
     String? hostname,
+    String? publicKey,
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
+
+    // Update and persist server URL
+    _serverBaseUrl = serverUrl;
+    await _storage.setServerUrl(serverUrl);
 
     try {
       final body = <String, dynamic>{
@@ -132,6 +201,7 @@ class UserNotifier extends StateNotifier<UserState> {
           'hardware_id': hardwareId,
           'platform': platform ?? Platform.operatingSystem,
           'hostname': hostname,
+          if (publicKey != null) 'public_key': publicKey,
         };
       }
 
@@ -156,6 +226,8 @@ class UserNotifier extends StateNotifier<UserState> {
         // Parse device info if provided
         String? deviceId;
         String? config;
+        String? deviceError;
+        String? deviceErrorCode;
         final deviceData = data['device'] as Map<String, dynamic>?;
         if (deviceData != null) {
           deviceId = deviceData['id'] as String?;
@@ -165,12 +237,21 @@ class UserNotifier extends StateNotifier<UserState> {
           }
         }
 
+        // Check for device provisioning errors (login succeeds but device failed)
+        final deviceErrorData = data['device_error'] as Map<String, dynamic>?;
+        if (deviceErrorData != null) {
+          deviceErrorCode = deviceErrorData['error_code'] as String?;
+          deviceError = deviceErrorData['error'] as String?;
+        }
+
         state = state.copyWith(
           isLoading: false,
           isLoggedIn: true,
           profile: profile,
           deviceId: deviceId,
           wireguardConfig: config,
+          error: deviceError,
+          errorCode: deviceErrorCode,
         );
 
         // Start token refresh timer
@@ -179,9 +260,11 @@ class UserNotifier extends StateNotifier<UserState> {
         return true;
       } else {
         final errorMessage = data['error'] as String? ?? 'Login failed';
+        final errorCode = data['error_code'] as String?;
         state = state.copyWith(
           isLoading: false,
           error: errorMessage,
+          errorCode: errorCode,
         );
         return false;
       }
@@ -218,8 +301,9 @@ class UserNotifier extends StateNotifier<UserState> {
     // Stop refresh timer
     _stopRefreshTimer();
 
-    // Clear stored credentials
+    // Clear stored credentials and local private key
     await _storage.clearUserAuthTokens();
+    await _storage.clearWgPrivateKey();
 
     state = const UserState();
 
@@ -255,6 +339,166 @@ class UserNotifier extends StateNotifier<UserState> {
       }
     } catch (e) {
       return false;
+    }
+  }
+
+  /// Fetch available SSO providers from a server URL.
+  ///
+  /// Accepts [serverUrl] parameter because [_serverBaseUrl] may not be set
+  /// yet for first-time users entering a server URL.
+  Future<void> fetchSsoProviders(String serverUrl) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$serverUrl/user/auth/sso/providers'),
+      ).timeout(const Duration(seconds: 5));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final providersList = data['providers'] as List<dynamic>? ?? [];
+        final providers = providersList
+            .map((p) => SsoProvider.fromJson(p as Map<String, dynamic>))
+            .toList();
+        state = state.copyWith(ssoProviders: providers);
+      } else {
+        state = state.copyWith(ssoProviders: []);
+      }
+    } catch (e) {
+      // Server unreachable or SSO not configured — hide SSO section
+      state = state.copyWith(ssoProviders: []);
+    }
+  }
+
+  /// Start SSO device code flow for the given provider.
+  ///
+  /// Returns device auth info for the UI to display, or null on failure.
+  Future<SsoDeviceAuthInfo?> startSsoDeviceFlow({
+    required String serverUrl,
+    required String providerId,
+  }) async {
+    state = state.copyWith(clearError: true);
+
+    try {
+      final response = await http.post(
+        Uri.parse('$serverUrl/user/auth/sso/$providerId/device'),
+        headers: {'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return SsoDeviceAuthInfo.fromJson(data);
+      } else {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        state = state.copyWith(
+          error: data['error'] as String? ?? 'Failed to start SSO',
+        );
+        return null;
+      }
+    } catch (e) {
+      state = state.copyWith(error: 'Connection error: $e');
+      return null;
+    }
+  }
+
+  /// Poll SSO device code for completion.
+  ///
+  /// Returns true on successful login, false on error/pending.
+  /// Throws specific error codes: 'authorization_pending', 'slow_down', 'expired_token'.
+  Future<String> pollSsoDeviceFlow({
+    required String serverUrl,
+    required String providerId,
+    required String deviceCode,
+    String? hardwareId,
+    String? platform,
+    String? hostname,
+    String? publicKey,
+  }) async {
+    try {
+      final body = <String, dynamic>{
+        'device_code': deviceCode,
+      };
+
+      // Add device info for auto-provisioning
+      if (hardwareId != null) {
+        body['device'] = {
+          'hardware_id': hardwareId,
+          'platform': platform ?? Platform.operatingSystem,
+          'hostname': hostname,
+          if (publicKey != null) 'public_key': publicKey,
+        };
+      }
+
+      final response = await http.post(
+        Uri.parse('$serverUrl/user/auth/sso/$providerId/device/poll'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 10));
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+
+      if (response.statusCode == 200) {
+        // Success — save tokens, profile, device info (same as email/password login)
+        _serverBaseUrl = serverUrl;
+        await _storage.setServerUrl(serverUrl);
+
+        final tokens = UserAuthTokens.fromJson(data);
+        await _storage.setUserAuthTokens(tokens);
+
+        final userData = data['user'] as Map<String, dynamic>;
+        final profile = UserProfile.fromJson(userData);
+        await _storage.setUserProfile(profile);
+
+        String? deviceId;
+        String? config;
+        String? deviceError;
+        String? deviceErrorCode;
+        final deviceData = data['device'] as Map<String, dynamic>?;
+        if (deviceData != null) {
+          deviceId = deviceData['id'] as String?;
+          config = deviceData['config'] as String?;
+          if (deviceId != null) {
+            await _storage.setUserDeviceId(deviceId);
+          }
+        }
+
+        final deviceErrorData = data['device_error'] as Map<String, dynamic>?;
+        if (deviceErrorData != null) {
+          deviceErrorCode = deviceErrorData['error_code'] as String?;
+          deviceError = deviceErrorData['error'] as String?;
+        }
+
+        state = state.copyWith(
+          isLoading: false,
+          isLoggedIn: true,
+          isSsoPolling: false,
+          profile: profile,
+          deviceId: deviceId,
+          wireguardConfig: config,
+          error: deviceError,
+          errorCode: deviceErrorCode,
+        );
+
+        _startRefreshTimer();
+        return 'success';
+      } else {
+        // Check for pending/slow_down/expired error codes
+        final error = data['error'] as String? ?? '';
+        if (error == 'authorization_pending') return 'authorization_pending';
+        if (error == 'slow_down') return 'slow_down';
+        if (error == 'expired_token') return 'expired_token';
+
+        // Other error
+        state = state.copyWith(
+          error: data['error_description'] as String? ?? error,
+          isSsoPolling: false,
+        );
+        return 'error';
+      }
+    } catch (e) {
+      state = state.copyWith(
+        error: 'Connection error: $e',
+        isSsoPolling: false,
+      );
+      return 'error';
     }
   }
 

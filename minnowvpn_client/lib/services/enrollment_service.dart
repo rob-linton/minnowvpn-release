@@ -35,7 +35,12 @@ class EnrollmentService {
         _credentials = CredentialStorage.instance;
 
   // ═══════════════════════════════════════════════════════════════════
-  // SSO PROVIDER DISCOVERY
+  // SSO PROVIDER DISCOVERY (ADMIN SSO ONLY)
+  //
+  // WARNING: These methods use admin SSO endpoints (/api/v1/auth/sso/)
+  // and return admin 'access' tokens. Do NOT reuse for user SSO login.
+  // User SSO login uses separate endpoints via UserNotifier in
+  // user_provider.dart (/api/v1/user/auth/sso/).
   // ═══════════════════════════════════════════════════════════════════
 
   /// Get available SSO providers from server

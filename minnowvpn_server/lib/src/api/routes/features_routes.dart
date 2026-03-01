@@ -70,7 +70,7 @@ class FeaturesRoutes {
           eventType: 'FEATURE_FLAGS_UPDATED',
           severity: 'WARNING',
           resourceType: 'settings',
-          resourceId: 'feature_flags',
+          resourceName: 'feature_flags',
           details: body,
           ipAddress: request.headers['x-forwarded-for'] ?? request.headers['x-real-ip'],
         );
@@ -113,7 +113,7 @@ class FeaturesRoutes {
           eventType: 'FEATURE_FLAG_UPDATED',
           severity: 'WARNING',
           resourceType: 'settings',
-          resourceId: 'feature_flags',
+          resourceName: 'feature_flags',
           details: {'flag': flag, 'enabled': enabled},
           ipAddress: request.headers['x-forwarded-for'] ?? request.headers['x-real-ip'],
         );

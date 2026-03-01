@@ -165,7 +165,7 @@ class EnrollmentRoutes {
     // Get client IP for rate limiting
     final clientIp = request.headers['x-forwarded-for']?.split(',').first.trim() ??
         request.headers['x-real-ip'] ??
-        'unknown';
+        '127.0.0.1';
 
     // Check rate limit (5 attempts per minute per IP)
     if (redis != null) {
@@ -542,7 +542,7 @@ class EnrollmentRoutes {
       final clientName = client?.name ?? 'Unknown';
       final sourceIp = request.headers['x-forwarded-for'] ??
                        request.headers['x-real-ip'] ??
-                       'unknown';
+                       '127.0.0.1';
 
       // Handle hostname lock enforcement
       final hostname = data['hostname'] as String?;

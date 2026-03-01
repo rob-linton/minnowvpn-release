@@ -430,6 +430,87 @@ class UserAuthService {
     }
   }
 
+  /// Log in a user via SSO (skips password verification)
+  ///
+  /// Used after SSO authentication completes to generate session/tokens.
+  Future<LoginResult> loginFromSSO({
+    required User user,
+    String? deviceId,
+    String? ipAddress,
+    String? userAgent,
+  }) async {
+    // Check if account is locked
+    if (user.isLocked) {
+      final remainingSeconds = user.lockedUntil!.difference(DateTime.now()).inSeconds;
+      final remainingMinutes = (remainingSeconds / 60).ceil();
+
+      return LoginResult.failure(
+        errorCode: 'ACCOUNT_LOCKED',
+        errorMessage: 'Account locked. Try again in $remainingMinutes minutes.',
+        retryAfterSeconds: remainingSeconds,
+      );
+    }
+
+    // Check user status
+    if (user.status == 'disabled') {
+      return LoginResult.failure(
+        errorCode: 'USER_DISABLED',
+        errorMessage: 'Account has been disabled',
+      );
+    }
+
+    if (user.status == 'pending') {
+      return LoginResult.failure(
+        errorCode: 'USER_PENDING',
+        errorMessage: 'Account pending activation',
+      );
+    }
+
+    // Check if account is expired
+    if (user.isExpired) {
+      return LoginResult.failure(
+        errorCode: 'USER_EXPIRED',
+        errorMessage: 'Account has expired',
+      );
+    }
+
+    // Generate tokens and create session
+    final sessionJti = _uuid.v4();
+    final accessToken = _generateAccessToken(user, deviceId: deviceId);
+    final refreshToken = _generateRefreshToken(user.id, sessionJti);
+
+    // Create session record
+    final session = await sessionRepo.create(
+      userId: user.id,
+      tokenJti: sessionJti,
+      expiresAt: DateTime.now().add(const Duration(days: refreshTokenExpiryDays)),
+      deviceId: deviceId,
+      ipAddress: ipAddress,
+      userAgent: userAgent,
+    );
+
+    // Update last login and reset failed attempts
+    await userRepo.updateLastLogin(user.id);
+
+    // Log successful SSO login
+    await logRepo.auditLog(
+      actorType: 'user',
+      actorId: user.id,
+      actorName: user.email,
+      eventType: 'USER_SSO_LOGIN',
+      severity: 'INFO',
+      ipAddress: ipAddress,
+      userAgent: userAgent,
+    );
+
+    return LoginResult.success(
+      user: user,
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      sessionId: session.id,
+    );
+  }
+
   /// Manually unlock a user account (admin action)
   Future<User?> unlockAccount(String userId, {String? adminId, String? ipAddress}) async {
     final user = await userRepo.unlockAccount(userId);

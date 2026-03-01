@@ -6,9 +6,9 @@ import 'animated_shield_logo.dart';
 
 /// Beautiful animated welcome hero for first-time users
 class WelcomeHero extends StatefulWidget {
-  final VoidCallback onEnroll;
+  final VoidCallback onSignIn;
 
-  const WelcomeHero({super.key, required this.onEnroll});
+  const WelcomeHero({super.key, required this.onSignIn});
 
   @override
   State<WelcomeHero> createState() => _WelcomeHeroState();
@@ -238,20 +238,20 @@ class _WelcomeHeroState extends State<WelcomeHero>
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              onTap: widget.onEnroll,
+              onTap: widget.onSignIn,
               borderRadius: BorderRadius.circular(16),
               child: const Center(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.rocket_launch,
+                      Icons.login,
                       color: Colors.white,
                       size: 22,
                     ),
                     SizedBox(width: 10),
                     Text(
-                      'Get Started',
+                      'Sign In',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 17,

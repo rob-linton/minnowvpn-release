@@ -234,7 +234,7 @@ class GoogleProvider implements SSOProvider {
 
     // Verify RS256 signature
     final rsaPublicKey = RSAPublicKey(jwk.modulus, jwk.exponent);
-    final signer = Signer('SHA-256/RSA-PKCS1');
+    final signer = RSASigner(SHA256Digest(), '0609608648016503040201');
     signer.init(false, PublicKeyParameter<RSAPublicKey>(rsaPublicKey));
 
     try {

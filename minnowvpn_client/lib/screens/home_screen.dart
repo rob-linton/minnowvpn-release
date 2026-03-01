@@ -16,6 +16,7 @@ import '../widgets/traffic_stats.dart';
 import '../widgets/welcome_hero.dart';
 import 'about_screen.dart';
 import 'enrollment_screen.dart';
+import 'login_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -135,7 +136,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           if (isDisconnectedNoConfig)
             Expanded(
               child: WelcomeHero(
-                onEnroll: () => _showEnrollmentScreen(context),
+                onSignIn: () => _showLoginScreen(context),
               ),
             )
           // Show disconnected hero when has config but not connected
@@ -412,6 +413,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  void _showLoginScreen(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
     );
   }
 

@@ -8,7 +8,9 @@ import 'package:window_manager/window_manager.dart';
 
 import 'screens/home_screen.dart';
 import 'screens/enrollment_screen.dart';
+import 'screens/login_screen.dart';
 import 'services/api_client.dart';
+import 'services/credential_storage.dart';
 import 'services/tray_service.dart';
 import 'services/update_service.dart';
 import 'widgets/uninstall_dialog.dart';
@@ -159,10 +161,13 @@ class MinnowVpnApp extends StatefulWidget {
 }
 
 class _MinnowVpnAppState extends State<MinnowVpnApp> with WindowListener {
+  late final Future<bool> _credentialsFuture;
+
   @override
   void initState() {
     super.initState();
     windowManager.addListener(this);
+    _credentialsFuture = _hasValidCredentials();
   }
 
   @override
@@ -175,6 +180,19 @@ class _MinnowVpnAppState extends State<MinnowVpnApp> with WindowListener {
   void onWindowClose() async {
     // Hide to tray instead of quitting
     await windowManager.hide();
+  }
+
+  /// Check if the user has valid credentials (enrolled or logged in)
+  Future<bool> _hasValidCredentials() async {
+    final storage = CredentialStorage.instance;
+    // Check user login tokens
+    if (await storage.isUserLoggedIn()) return true;
+    // Check device enrollment token
+    if (await storage.isDeviceEnrolled()) return true;
+    // Check if VPN config exists (manual config)
+    final vpnConfig = await storage.getVpnConfig();
+    if (vpnConfig != null) return true;
+    return false;
   }
 
   @override
@@ -191,7 +209,18 @@ class _MinnowVpnAppState extends State<MinnowVpnApp> with WindowListener {
               initialServerUrl: widget.initialEnrollment!.serverUrl,
               initialCode: widget.initialEnrollment!.code,
             )
-          : const HomeScreen(),
+          : FutureBuilder<bool>(
+              future: _credentialsFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  // Brief splash while checking credentials
+                  return const _SplashScreen();
+                }
+                return snapshot.data == true
+                    ? const HomeScreen()
+                    : const LoginScreen();
+              },
+            ),
     );
   }
 
@@ -226,6 +255,20 @@ class _MinnowVpnAppState extends State<MinnowVpnApp> with WindowListener {
             borderRadius: BorderRadius.circular(12),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Brief splash screen shown while checking stored credentials
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: Center(
+        child: CircularProgressIndicator(),
       ),
     );
   }
