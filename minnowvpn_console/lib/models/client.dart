@@ -2,6 +2,7 @@ class Client {
   final String id;
   final String name;
   final String? description;
+  final String? userId;
   final String? userEmail;
   final String? userName;
   final String assignedIp;
@@ -18,6 +19,7 @@ class Client {
     required this.id,
     required this.name,
     this.description,
+    this.userId,
     this.userEmail,
     this.userName,
     required this.assignedIp,
@@ -36,6 +38,7 @@ class Client {
       id: json['id'] as String,
       name: json['name'] as String,
       description: json['description'] as String?,
+      userId: json['user_id'] as String?,
       userEmail: json['user_email'] as String?,
       userName: json['user_name'] as String?,
       assignedIp: json['assigned_ip'] as String,
@@ -59,6 +62,7 @@ class Client {
       'id': id,
       'name': name,
       'description': description,
+      'user_id': userId,
       'user_email': userEmail,
       'user_name': userName,
       'assigned_ip': assignedIp,
@@ -77,6 +81,7 @@ class Client {
     String? id,
     String? name,
     String? description,
+    String? userId,
     String? userEmail,
     String? userName,
     String? assignedIp,
@@ -93,6 +98,7 @@ class Client {
       id: id ?? this.id,
       name: name ?? this.name,
       description: description ?? this.description,
+      userId: userId ?? this.userId,
       userEmail: userEmail ?? this.userEmail,
       userName: userName ?? this.userName,
       assignedIp: assignedIp ?? this.assignedIp,

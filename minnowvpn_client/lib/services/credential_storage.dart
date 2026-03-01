@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Secure credential storage service
@@ -37,19 +38,18 @@ class CredentialStorage {
   static CredentialStorage get instance => _instance;
 
   CredentialStorage._()
-      : _storage = const FlutterSecureStorage(
-          aOptions: AndroidOptions(
+      : _storage = FlutterSecureStorage(
+          aOptions: const AndroidOptions(
             encryptedSharedPreferences: true,
           ),
-          iOptions: IOSOptions(
+          iOptions: const IOSOptions(
             accessibility: KeychainAccessibility.first_unlock_this_device,
           ),
-          mOptions: MacOsOptions(
-            // Use default keychain without group for development
-            // For production, set groupId and add matching entitlement
-          ),
-          lOptions: LinuxOptions(),
-          wOptions: WindowsOptions(),
+          mOptions: kReleaseMode
+              ? const MacOsOptions()
+              : const MacOsOptions(useDataProtectionKeyChain: false),
+          lOptions: const LinuxOptions(),
+          wOptions: const WindowsOptions(),
         );
 
   // ═══════════════════════════════════════════════════════════════════

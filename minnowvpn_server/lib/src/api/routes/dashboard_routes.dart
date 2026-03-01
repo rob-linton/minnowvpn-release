@@ -94,6 +94,14 @@ class DashboardRoutes {
 
       for (final clientId in onlineIds.take(limit)) {
         try {
+          // Read per-client bandwidth from Redis
+          final onlineData = await redis.getClientOnlineData(clientId);
+          if (onlineData == null) {
+            // Stale set entry — per-client key expired but set membership persists
+            await redis.setClientOffline(clientId);
+            continue;
+          }
+
           final client = await clientRepo.getById(clientId);
           if (client != null) {
             activeClients.add({
@@ -102,8 +110,8 @@ class DashboardRoutes {
               'assigned_ip': client.assignedIp,
               'is_online': true,
               'last_seen': client.lastSeenAt?.toIso8601String(),
-              'bytes_sent': 0,
-              'bytes_received': 0,
+              'bytes_sent': onlineData['bytes_sent'] ?? 0,
+              'bytes_received': onlineData['bytes_received'] ?? 0,
             });
           }
         } catch (e) {
