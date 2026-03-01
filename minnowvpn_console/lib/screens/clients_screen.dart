@@ -102,7 +102,7 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                 ),
                 const SizedBox(width: 16),
                 SizedBox(
-                  width: 200,
+                  width: 180,
                   child: DropdownButtonFormField<ClientSortOption>(
                     initialValue: _sortOption,
                     decoration: const InputDecoration(
@@ -116,7 +116,7 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
                     },
                   ),
                 ),
-                const SizedBox(width: 16),
+                const SizedBox(width: 8),
                 IconButton(
                   icon: const Icon(Icons.refresh),
                   tooltip: 'Refresh',
@@ -428,7 +428,9 @@ class _ClientGroupCard extends StatelessWidget {
             children: [
               _StatusWithAlertIndicator(
                 clientId: client.id,
-                statusColor: _getStatusColor(client.status),
+                statusColor: client.status == 'active'
+                    ? (cwb.isOnline ? AppTheme.connected : Colors.grey)
+                    : _getStatusColor(client.status),
               ),
               const SizedBox(width: 6),
               _OnlineBadge(isOnline: cwb.isOnline),
