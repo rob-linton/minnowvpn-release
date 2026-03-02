@@ -51,6 +51,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
+# Create minnowvpn group (for shared auth token with dart-server container)
+RUN groupadd -r minnowvpn
+
 # Create directories for state and runtime
 RUN mkdir -p /var/lib/minnowvpn /var/run/minnowvpn \
     && chmod 755 /var/lib/minnowvpn /var/run/minnowvpn
