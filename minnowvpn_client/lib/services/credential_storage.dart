@@ -279,10 +279,19 @@ class CredentialStorage {
     await _storage.delete(key: _serverUrlKey);
   }
 
-  /// Get stored server URL
+  /// Get stored server URL.
+  /// Migrates from old Keychain entry on first read.
   Future<String?> getServerUrl() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_serverUrlKey);
+    final url = prefs.getString(_serverUrlKey);
+    if (url != null) return url;
+    // One-time migration from old Keychain key
+    final oldUrl = await _storage.read(key: _serverUrlKey);
+    if (oldUrl != null) {
+      await prefs.setString(_serverUrlKey, oldUrl);
+      await _storage.delete(key: _serverUrlKey);
+    }
+    return oldUrl;
   }
 
   // ═══════════════════════════════════════════════════════════════════
