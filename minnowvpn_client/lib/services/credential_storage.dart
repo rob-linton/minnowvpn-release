@@ -10,28 +10,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// - macOS: Keychain
 /// - Windows: Windows Credential Store (WinCrypt)
 /// - Linux: libsecret (GNOME Keyring/KWallet)
+///
+/// ## Keychain prompt minimization
+/// To avoid prompting the user multiple times at startup, related secrets are
+/// combined into single JSON Keychain entries instead of storing each field
+/// separately.  Non-sensitive data (profile, device ID, server URL) is kept
+/// in SharedPreferences so it never triggers a Keychain prompt at all.
+///
+/// Startup Keychain reads (maximum):
+///   • user_auth     – combined access + refresh token (user login)
+///   • device_token  – device enrollment token
+///   • vpn_state     – combined WireGuard config + config version
+///   • wg_private_key – client-generated WireGuard private key
 class CredentialStorage {
   static const _keyPrefix = 'minnowvpn_';
 
-  // Key names
+  // ── Keychain keys ────────────────────────────────────────────────────
   static const _deviceTokenKey = '${_keyPrefix}device_token';
+
+  // SSO device-enrollment auth (separate from user login)
   static const _accessTokenKey = '${_keyPrefix}access_token';
   static const _refreshTokenKey = '${_keyPrefix}refresh_token';
   static const _ssoProviderKey = '${_keyPrefix}sso_provider';
-  static const _vpnConfigKey = '${_keyPrefix}vpn_config';
-  static const _configVersionKey = '${_keyPrefix}config_version';
 
-  // User auth keys (for user login feature)
-  static const _userAccessTokenKey = '${_keyPrefix}user_access_token';
-  static const _userRefreshTokenKey = '${_keyPrefix}user_refresh_token';
-  static const _userProfileKey = '${_keyPrefix}user_profile';
-  static const _userDeviceIdKey = '${_keyPrefix}user_device_id';
+  // User login – ONE combined JSON entry (access_token + refresh_token)
+  static const _userAuthKey = '${_keyPrefix}user_auth';
 
-  // Client-side WireGuard keys (private key never leaves device)
+  // VPN config – ONE combined JSON entry (config + version)
+  static const _vpnStateKey = '${_keyPrefix}vpn_state';
+
+  // Client-side WireGuard private key (never sent to server)
   static const _wgPrivateKeyKey = '${_keyPrefix}wg_private_key';
 
-  // Dynamic server URL (user-entered, persisted across sessions)
+  // ── SharedPreferences keys (non-sensitive) ───────────────────────────
   static const _serverUrlKey = '${_keyPrefix}server_url';
+  static const _userProfilePrefKey = '${_keyPrefix}user_profile';
+  static const _userDeviceIdPrefKey = '${_keyPrefix}user_device_id';
 
   final FlutterSecureStorage _storage;
 
@@ -74,7 +88,7 @@ class CredentialStorage {
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  // SSO / AUTH TOKENS
+  // SSO / AUTH TOKENS  (device-enrollment flow)
   // ═══════════════════════════════════════════════════════════════════
 
   /// Get all stored auth tokens
@@ -119,73 +133,82 @@ class CredentialStorage {
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  // USER AUTHENTICATION (for user login feature)
+  // USER AUTHENTICATION  (user login feature)
+  //
+  // Stored as ONE Keychain entry (_userAuthKey) containing a JSON blob
+  // with {access_token, refresh_token} — one prompt covers both fields.
+  // Profile and device ID live in SharedPreferences (non-sensitive).
   // ═══════════════════════════════════════════════════════════════════
 
-  /// Get stored user auth tokens
+  /// Get stored user auth tokens (single Keychain read)
   Future<UserAuthTokens?> getUserAuthTokens() async {
-    final accessToken = await _storage.read(key: _userAccessTokenKey);
-    final refreshToken = await _storage.read(key: _userRefreshTokenKey);
-
-    if (accessToken == null) return null;
-
-    return UserAuthTokens(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-    );
-  }
-
-  /// Store user auth tokens securely
-  Future<void> setUserAuthTokens(UserAuthTokens tokens) async {
-    await Future.wait([
-      _storage.write(key: _userAccessTokenKey, value: tokens.accessToken),
-      if (tokens.refreshToken != null)
-        _storage.write(key: _userRefreshTokenKey, value: tokens.refreshToken),
-    ]);
-  }
-
-  /// Clear user auth tokens (on logout)
-  Future<void> clearUserAuthTokens() async {
-    await Future.wait([
-      _storage.delete(key: _userAccessTokenKey),
-      _storage.delete(key: _userRefreshTokenKey),
-      _storage.delete(key: _userProfileKey),
-      _storage.delete(key: _userDeviceIdKey),
-    ]);
-  }
-
-  /// Check if user is logged in
-  Future<bool> isUserLoggedIn() async {
-    final token = await _storage.read(key: _userAccessTokenKey);
-    return token != null && token.isNotEmpty;
-  }
-
-  /// Get stored user profile
-  Future<UserProfile?> getUserProfile() async {
-    final profileJson = await _storage.read(key: _userProfileKey);
-    if (profileJson == null) return null;
-
+    final raw = await _storage.read(key: _userAuthKey);
+    if (raw == null) return null;
     try {
-      final data = jsonDecode(profileJson) as Map<String, dynamic>;
-      return UserProfile.fromJson(data);
-    } catch (e) {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      return UserAuthTokens.fromJson(json);
+    } catch (_) {
       return null;
     }
   }
 
-  /// Store user profile
+  /// Store user auth tokens securely (single Keychain write)
+  Future<void> setUserAuthTokens(UserAuthTokens tokens) async {
+    await _storage.write(key: _userAuthKey, value: jsonEncode(tokens.toJson()));
+  }
+
+  /// Clear user auth tokens, profile, and device ID on logout
+  Future<void> clearUserAuthTokens() async {
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      _storage.delete(key: _userAuthKey),
+      prefs.remove(_userProfilePrefKey),
+      prefs.remove(_userDeviceIdPrefKey),
+    ]);
+  }
+
+  /// Check if user is logged in (single Keychain read)
+  Future<bool> isUserLoggedIn() async {
+    final raw = await _storage.read(key: _userAuthKey);
+    if (raw == null) return false;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final token = json['access_token'] as String?;
+      return token != null && token.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Get stored user profile (SharedPreferences — not sensitive)
+  Future<UserProfile?> getUserProfile() async {
+    final prefs = await SharedPreferences.getInstance();
+    final profileJson = prefs.getString(_userProfilePrefKey);
+    if (profileJson == null) return null;
+    try {
+      final data = jsonDecode(profileJson) as Map<String, dynamic>;
+      return UserProfile.fromJson(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Store user profile (SharedPreferences — not sensitive)
   Future<void> setUserProfile(UserProfile profile) async {
-    await _storage.write(key: _userProfileKey, value: jsonEncode(profile.toJson()));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_userProfilePrefKey, jsonEncode(profile.toJson()));
   }
 
-  /// Get stored user device ID (the device created during login)
+  /// Get stored user device ID (SharedPreferences — not sensitive)
   Future<String?> getUserDeviceId() async {
-    return _storage.read(key: _userDeviceIdKey);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_userDeviceIdPrefKey);
   }
 
-  /// Store user device ID
+  /// Store user device ID (SharedPreferences — not sensitive)
   Future<void> setUserDeviceId(String deviceId) async {
-    await _storage.write(key: _userDeviceIdKey, value: deviceId);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_userDeviceIdPrefKey, deviceId);
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -208,10 +231,10 @@ class CredentialStorage {
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  // SERVER URL
+  // SERVER URL  (SharedPreferences — not sensitive)
   // ═══════════════════════════════════════════════════════════════════
 
-  /// Store the user-entered server URL (SharedPreferences — not sensitive)
+  /// Store the user-entered server URL
   Future<void> setServerUrl(String url) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_serverUrlKey, url);
@@ -219,7 +242,7 @@ class CredentialStorage {
     await _storage.delete(key: _serverUrlKey);
   }
 
-  /// Get stored server URL (SharedPreferences — not sensitive)
+  /// Get stored server URL
   Future<String?> getServerUrl() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_serverUrlKey);
@@ -227,40 +250,51 @@ class CredentialStorage {
 
   // ═══════════════════════════════════════════════════════════════════
   // VPN CONFIGURATION
+  //
+  // Stored as ONE Keychain entry (_vpnStateKey) containing a JSON blob
+  // with {config, version} — one prompt covers both fields.
   // ═══════════════════════════════════════════════════════════════════
 
-  /// Get stored VPN config
+  /// Get stored VPN config (single Keychain read)
   Future<StoredVpnConfig?> getVpnConfig() async {
-    final config = await _storage.read(key: _vpnConfigKey);
-    final version = await _storage.read(key: _configVersionKey);
+    final raw = await _storage.read(key: _vpnStateKey);
+    if (raw == null) return null;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final config = json['config'] as String?;
+      if (config == null) return null;
+      return StoredVpnConfig(
+        config: config,
+        version: json['version'] as String? ?? '',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
-    if (config == null) return null;
-
-    return StoredVpnConfig(
-      config: config,
-      version: version ?? '',
+  /// Store VPN config securely (single Keychain write)
+  Future<void> setVpnConfig(String config, String version) async {
+    await _storage.write(
+      key: _vpnStateKey,
+      value: jsonEncode({'config': config, 'version': version}),
     );
   }
 
-  /// Store VPN config securely
-  Future<void> setVpnConfig(String config, String version) async {
-    await Future.wait([
-      _storage.write(key: _vpnConfigKey, value: config),
-      _storage.write(key: _configVersionKey, value: version),
-    ]);
-  }
-
-  /// Get config version for update checking
+  /// Get config version for update checking (single Keychain read)
   Future<String?> getConfigVersion() async {
-    return _storage.read(key: _configVersionKey);
+    final raw = await _storage.read(key: _vpnStateKey);
+    if (raw == null) return null;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      return json['version'] as String?;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Clear VPN config
   Future<void> clearVpnConfig() async {
-    await Future.wait([
-      _storage.delete(key: _vpnConfigKey),
-      _storage.delete(key: _configVersionKey),
-    ]);
+    await _storage.delete(key: _vpnStateKey);
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -304,13 +338,18 @@ class CredentialStorage {
 
   /// Clear all stored credentials (complete logout/reset)
   Future<void> clearAll() async {
-    await _storage.deleteAll();
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      _storage.deleteAll(),
+      prefs.remove(_serverUrlKey),
+      prefs.remove(_userProfilePrefKey),
+      prefs.remove(_userDeviceIdPrefKey),
+    ]);
   }
 
   /// Check if storage is accessible
   Future<bool> isAccessible() async {
     try {
-      // Try a simple read/write operation
       const testKey = '${_keyPrefix}_test';
       await _storage.write(key: testKey, value: 'test');
       await _storage.delete(key: testKey);
