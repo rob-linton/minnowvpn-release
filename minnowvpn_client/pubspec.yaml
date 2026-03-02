@@ -46,6 +46,9 @@ dependencies:
   # File picker for loading config files
   file_picker: ^8.0.0
 
+  # In-app WebView for SSO device code flow (macOS + Windows; Linux falls back to system browser)
+  webview_flutter: ^4.13.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
