@@ -15,11 +15,11 @@ import 'home_screen.dart';
 
 /// Screen for SSO device code flow — polls for completion.
 ///
-/// On macOS/Windows, loads [SsoDeviceAuthInfo.verificationUriComplete] in an
-/// inline WebView so the user never has to leave the app.
-/// On Linux (no webview_flutter support), or when verificationUriComplete is
-/// null, or if WebView init throws, falls back to the step-by-step
-/// code+instructions layout.
+/// On macOS/Windows, loads the SSO sign-in URL in an inline WebView so the
+/// user never has to leave the app. Uses [SsoDeviceAuthInfo.verificationUriComplete]
+/// when available (code pre-filled) or falls back to [SsoDeviceAuthInfo.verificationUri].
+/// On Linux (no webview_flutter support) or if WebView init throws, falls back
+/// to the step-by-step code+instructions layout.
 class DeviceCodeScreen extends ConsumerStatefulWidget {
   final SsoDeviceAuthInfo deviceAuth;
   final String providerId;
@@ -50,7 +50,7 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
   int _pollInterval = 5;
   late DateTime _expiresAt;
 
-  // WebView — null on Linux, or when verificationUriComplete is absent, or if init fails
+  // WebView — null on Linux or if WebView init throws
   WebViewController? _webViewController;
   bool _webViewLoading = true;
 
@@ -63,10 +63,12 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
     // Start polling (unchanged from original)
     _startPolling();
 
-    // Initialize WebView on macOS/Windows when verificationUriComplete is available.
+    // Always show WebView on macOS/Windows — use verificationUriComplete when available
+    // (code pre-filled in the URL), otherwise verificationUri (user types code manually).
     // webview_flutter has no Linux desktop support — Linux always uses code+steps fallback.
-    final completeUri = widget.deviceAuth.verificationUriComplete;
-    if (completeUri != null && !Platform.isLinux) {
+    final webViewUri = widget.deviceAuth.verificationUriComplete
+        ?? widget.deviceAuth.verificationUri;
+    if (!Platform.isLinux) {
       try {
         _webViewController = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -89,7 +91,7 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
               return NavigationDecision.navigate;
             },
           ))
-          ..loadRequest(Uri.parse(completeUri));
+          ..loadRequest(Uri.parse(webViewUri));
 
         // Widen the window for the SSO form — post-frame to avoid single-frame flash
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -287,7 +289,7 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // WebView layout (macOS / Windows when verificationUriComplete is available)
+  // WebView layout (macOS / Windows)
   // ---------------------------------------------------------------------------
 
   Widget _buildWebViewLayout(bool isDark) {
@@ -446,6 +448,10 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
             data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
             child: ExpansionTile(
               tilePadding: EdgeInsets.zero,
+              // Auto-expand when verificationUriComplete is absent — user needs to
+              // see the code to type it manually into the sign-in page in the WebView.
+              initiallyExpanded:
+                  widget.deviceAuth.verificationUriComplete == null,
               title: Text(
                 'Trouble signing in?',
                 style: TextStyle(
@@ -475,7 +481,7 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Fallback code+steps layout (Linux, null verificationUriComplete, init failure)
+  // Fallback code+steps layout (Linux or WebView init failure)
   // ---------------------------------------------------------------------------
 
   Widget _buildCodeLayout(bool isDark, ThemeData theme) {
