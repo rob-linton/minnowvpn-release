@@ -95,6 +95,7 @@ Future<void> main(List<String> args) async {
     dbSslEnabled: (env['DB_SSL_MODE'] ?? 'disable') == 'require',
     redisHost: env['REDIS_HOST'] ?? 'localhost',
     redisPort: int.parse(env['REDIS_PORT'] ?? '6379'),
+    redisPassword: env['REDIS_PASSWORD'],
     jwtSecret: jwtSecret.isNotEmpty
         ? jwtSecret
         : 'insecure-development-secret-do-not-use-in-production',

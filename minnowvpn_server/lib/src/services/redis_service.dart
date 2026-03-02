@@ -46,9 +46,62 @@ class RedisService {
 
       _pubSub = PubSub(pubSubCommand);
 
-      _log.info('Redis connected to $host:$port');
+      _log.info('Redis connected to $host:$port (auth: ${password != null})');
     } catch (e) {
       _log.warning('Redis connection failed: $e - running without Redis');
+    }
+  }
+
+  bool _reconnecting = false;
+  Completer<void>? _reconnectCompleter;
+
+  /// Reconnect the main command connection with auth
+  Future<void> _reconnectMain() async {
+    // Prevent concurrent reconnects
+    if (_reconnecting) {
+      _log.info('Reconnect already in progress, waiting...');
+      await _reconnectCompleter?.future;
+      return;
+    }
+    _reconnecting = true;
+    _reconnectCompleter = Completer<void>();
+
+    try {
+      await _connection?.close();
+      _connection = RedisConnection();
+      _command = await _connection!.connect(host, port);
+      if (password != null) {
+        await _command!.send_object(['AUTH', password]);
+      }
+      _log.info('Main Redis connection reconnected');
+    } catch (e) {
+      _log.severe('Failed to reconnect main Redis: $e');
+      _command = null;
+    } finally {
+      _reconnecting = false;
+      _reconnectCompleter!.complete();
+    }
+  }
+
+  /// Execute a Redis command, reconnecting with auth if the connection was reset
+  Future<dynamic> _exec(List<dynamic> command) async {
+    if (_command == null) return null;
+    try {
+      return await _command!.send_object(command);
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('NOAUTH') || msg.contains('Connection') || msg.contains('closed')) {
+        _log.warning('Redis ${command.first} failed ($e), reconnecting...');
+        await _reconnectMain();
+        if (_command == null) return null;
+        try {
+          return await _command!.send_object(command);
+        } catch (e2) {
+          _log.warning('Redis ${command.first} failed after reconnect: $e2');
+          return null;
+        }
+      }
+      rethrow;
     }
   }
 
@@ -61,7 +114,7 @@ class RedisService {
 
     try {
       final json = jsonEncode(data);
-      await _command!.send_object(['PUBLISH', channel, json]);
+      await _exec(['PUBLISH', channel, json]);
     } catch (e) {
       _log.warning('Failed to publish to $channel: $e');
     }
@@ -88,9 +141,9 @@ class RedisService {
           },
           onError: (error, stackTrace) {
             _log.severe('Pub/sub stream error: $error');
-            // Try to reconnect subscriptions on error
+            // Try to reconnect subscriptions on error (delay to avoid tight loop)
             _pubSubListenerAttached = false;
-            _reconnectPubSub();
+            Future.delayed(const Duration(seconds: 5), _reconnectPubSub);
           },
           onDone: () {
             _log.warning('Pub/sub stream closed unexpectedly');
@@ -190,11 +243,11 @@ class RedisService {
     final ts = (timestamp ?? DateTime.now()).millisecondsSinceEpoch;
     try {
       // Use sorted set with timestamp as score
-      await _command!.send_object(['ZADD', key, ts.toString(), '$ts:$value']);
+      await _exec(['ZADD', key, ts.toString(), '$ts:$value']);
 
       // Trim to keep only last 24 hours of data
       final cutoff = DateTime.now().subtract(const Duration(hours: 24)).millisecondsSinceEpoch;
-      await _command!.send_object(['ZREMRANGEBYSCORE', key, '-inf', cutoff.toString()]);
+      await _exec(['ZREMRANGEBYSCORE', key, '-inf', cutoff.toString()]);
     } catch (e) {
       _log.warning('Failed to record metric $key: $e');
     }
@@ -208,7 +261,7 @@ class RedisService {
     final endTs = (end ?? DateTime.now()).millisecondsSinceEpoch;
 
     try {
-      final result = await _command!.send_object([
+      final result = await _exec([
         'ZRANGEBYSCORE', key, startTs.toString(), endTs.toString()
       ]);
 
@@ -237,7 +290,7 @@ class RedisService {
     if (_command == null) return 0;
 
     try {
-      final result = await _command!.send_object(['INCRBY', key, amount.toString()]);
+      final result = await _exec(['INCRBY', key, amount.toString()]);
       return result as int;
     } catch (e) {
       _log.warning('Failed to increment counter $key: $e');
@@ -250,7 +303,7 @@ class RedisService {
     if (_command == null) return 0;
 
     try {
-      final result = await _command!.send_object(['GET', key]);
+      final result = await _exec(['GET', key]);
       return result != null ? int.tryParse(result.toString()) ?? 0 : 0;
     } catch (e) {
       _log.warning('Failed to get counter $key: $e');
@@ -269,8 +322,8 @@ class RedisService {
     try {
       final key = 'client:online:$clientId';
       final json = jsonEncode(data);
-      await _command!.send_object(['SET', key, json, 'EX', '120']); // 2 min TTL
-      await _command!.send_object(['SADD', 'client:online:set', clientId]);
+      await _exec(['SET', key, json, 'EX', '120']); // 2 min TTL
+      await _exec(['SADD', 'client:online:set', clientId]);
     } catch (e) {
       _log.warning('Failed to set client online $clientId: $e');
     }
@@ -281,7 +334,7 @@ class RedisService {
     if (_command == null) return [];
 
     try {
-      final result = await _command!.send_object(['SMEMBERS', 'client:online:set']);
+      final result = await _exec(['SMEMBERS', 'client:online:set']);
       if (result is List) {
         return result.cast<String>();
       }
@@ -297,7 +350,7 @@ class RedisService {
     if (_command == null) return 0;
 
     try {
-      final result = await _command!.send_object(['SCARD', 'client:online:set']);
+      final result = await _exec(['SCARD', 'client:online:set']);
       return result as int? ?? 0;
     } catch (e) {
       _log.warning('Failed to get online client count: $e');
@@ -310,8 +363,8 @@ class RedisService {
     if (_command == null) return;
 
     try {
-      await _command!.send_object(['DEL', 'client:online:$clientId']);
-      await _command!.send_object(['SREM', 'client:online:set', clientId]);
+      await _exec(['DEL', 'client:online:$clientId']);
+      await _exec(['SREM', 'client:online:set', clientId]);
     } catch (e) {
       _log.warning('Failed to set client offline $clientId: $e');
     }
@@ -322,7 +375,7 @@ class RedisService {
     if (_command == null) return null;
 
     try {
-      final result = await _command!.send_object(['GET', 'client:online:$clientId']);
+      final result = await _exec(['GET', 'client:online:$clientId']);
       if (result != null) {
         return jsonDecode(result as String) as Map<String, dynamic>;
       }
@@ -369,16 +422,16 @@ class RedisService {
 
     try {
       // Increment the counter
-      final count = await _command!.send_object(['INCR', key]);
+      final count = await _exec(['INCR', key]);
       final currentCount = count as int;
 
       // Set TTL on first request only
       if (currentCount == 1) {
-        await _command!.send_object(['EXPIRE', key, windowSeconds.toString()]);
+        await _exec(['EXPIRE', key, windowSeconds.toString()]);
       }
 
       // Get remaining TTL
-      final ttl = await _command!.send_object(['TTL', key]);
+      final ttl = await _exec(['TTL', key]);
       final resetSeconds = (ttl as int?) ?? windowSeconds;
 
       final allowed = currentCount <= maxRequests;
@@ -416,12 +469,7 @@ class RedisService {
   Future<dynamic> sendCommand(List<dynamic> command) async {
     if (_command == null) return null;
 
-    try {
-      return await _command!.send_object(command);
-    } catch (e) {
-      _log.warning('Redis command failed: $e');
-      return null;
-    }
+    return _exec(command);
   }
 
   /// Close connections
