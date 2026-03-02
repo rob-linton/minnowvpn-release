@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -41,7 +42,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   /// Load previously used server URL if available
   Future<void> _loadStoredServerUrl() async {
-    final storedUrl = await CredentialStorage.instance.getServerUrl();
+    String? storedUrl;
+    try {
+      storedUrl = await CredentialStorage.instance.getServerUrl();
+    } on PlatformException catch (e) {
+      debugPrint('Keychain access failed reading server URL: ${e.message}');
+      return;
+    }
     if (storedUrl != null && storedUrl.isNotEmpty && mounted) {
       // Strip /api/v1 suffix for display
       var displayUrl = storedUrl;

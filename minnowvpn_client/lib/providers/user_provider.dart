@@ -127,10 +127,14 @@ class UserNotifier extends StateNotifier<UserState> {
   }
 
   Future<void> _init() async {
-    // Load persisted server URL if available (overrides compile-time default)
-    final storedUrl = await _storage.getServerUrl();
-    if (storedUrl != null && storedUrl.isNotEmpty) {
-      _serverBaseUrl = storedUrl;
+    try {
+      // Load persisted server URL if available (overrides compile-time default)
+      final storedUrl = await _storage.getServerUrl();
+      if (storedUrl != null && storedUrl.isNotEmpty) {
+        _serverBaseUrl = storedUrl;
+      }
+    } on PlatformException catch (e) {
+      debugPrint('Keychain access failed reading server URL: ${e.message}');
     }
 
     // Check if user auth is enabled on the server
