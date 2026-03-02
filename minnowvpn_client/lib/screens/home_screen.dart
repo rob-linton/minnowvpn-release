@@ -375,7 +375,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildBottomArea(BuildContext context, VpnState vpnState) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final userState = ref.watch(userProvider);
     final hasConfig =
         vpnState.savedConfig != null && vpnState.savedConfig!.isNotEmpty;
     final isDisconnected = vpnState.status.isDisconnected && !vpnState.isLoading;
@@ -423,12 +422,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                   label: Text(hasConfig ? 'Change Config' : 'Enroll'),
                 ),
-                if (userState.isLoggedIn) ...[
+                // Show sign-out whenever a config exists — don't gate on isLoggedIn,
+                // which can be false if Keychain reads fail at startup.
+                if (hasConfig) ...[
                   const SizedBox(width: 8),
                   TextButton.icon(
                     onPressed: isTransitioning ? null : () => _confirmLogout(context),
                     icon: const Icon(Icons.logout, size: 18),
-                    label: const Text('Log Out'),
+                    label: const Text('Sign Out'),
                     style: TextButton.styleFrom(
                       foregroundColor: isDark ? Colors.white60 : Colors.black54,
                     ),
