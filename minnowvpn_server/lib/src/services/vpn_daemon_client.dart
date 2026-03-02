@@ -33,6 +33,14 @@ class VpnDaemonClient {
   /// Use 51820 if connecting to client mode daemon
   static const int defaultPort = 51821;
 
+  /// Default host, overridable via VPN_DAEMON_HOST env var.
+  /// In Docker, set to 'host.docker.internal' to reach the daemon on host network.
+  static String get defaultHost {
+    final envHost = Platform.environment['VPN_DAEMON_HOST'];
+    if (envHost != null && envHost.isNotEmpty) return envHost;
+    return '127.0.0.1';
+  }
+
   /// Token file path (platform-specific, overridable via VPN_DAEMON_TOKEN_PATH env var)
   static String get tokenFilePath {
     final envPath = Platform.environment['VPN_DAEMON_TOKEN_PATH'];
@@ -48,7 +56,8 @@ class VpnDaemonClient {
   String? _authToken;
   http.Client? _httpClient;
 
-  VpnDaemonClient({this.host = '127.0.0.1', this.port = defaultPort});
+  VpnDaemonClient({String? host, this.port = defaultPort})
+      : host = host ?? defaultHost;
 
   /// Whether currently connected to the daemon
   bool get isConnected => _httpClient != null && _authToken != null;
