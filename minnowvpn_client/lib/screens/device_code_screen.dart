@@ -223,77 +223,110 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const SizedBox(height: 8),
-
-                    Text(
-                      'Enter this code in your browser:',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: isDark ? Colors.white60 : Colors.black54,
-                      ),
-                    ),
                     const SizedBox(height: 24),
+
+                    // Step 1
+                    _buildStep(
+                      isDark,
+                      step: '1',
+                      label: 'Copy this code',
+                    ),
+                    const SizedBox(height: 10),
 
                     // Large user code (tap to copy)
-                    GestureDetector(
-                      onTap: () {
-                        Clipboard.setData(
-                          ClipboardData(text: widget.deviceAuth.userCode),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Code copied to clipboard'),
-                            duration: Duration(seconds: 2),
+                    MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: () {
+                          Clipboard.setData(
+                            ClipboardData(text: widget.deviceAuth.userCode),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Code copied to clipboard'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 16,
                           ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 32,
-                          vertical: 16,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isDark ? Colors.white10 : Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
-                            width: 2,
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white10 : Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFF3B82F6).withValues(alpha: 0.3),
+                              width: 2,
+                            ),
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              widget.deviceAuth.userCode,
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.bold,
-                                fontFamily: 'monospace',
-                                letterSpacing: 4,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                widget.deviceAuth.userCode,
+                                style: const TextStyle(
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.bold,
+                                  fontFamily: 'monospace',
+                                  letterSpacing: 2,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 12),
-                            Icon(
-                              Icons.copy,
-                              size: 20,
-                              color: isDark ? Colors.white38 : Colors.black38,
-                            ),
-                          ],
+                              const SizedBox(width: 10),
+                              Icon(
+                                Icons.copy,
+                                size: 18,
+                                color: isDark ? Colors.white38 : Colors.black38,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // Verification URL
-                    TextButton.icon(
+                    // Step 2
+                    _buildStep(
+                      isDark,
+                      step: '2',
+                      label: 'Open the sign-in page',
+                    ),
+                    const SizedBox(height: 10),
+
+                    // Verification URL — styled as a prominent button
+                    FilledButton.icon(
                       onPressed: () =>
                           _openBrowser(widget.deviceAuth.verificationUri),
                       icon: const Icon(Icons.open_in_browser, size: 18),
-                      label: Text(
-                        widget.deviceAuth.verificationUri,
-                        style: const TextStyle(
-                          decoration: TextDecoration.underline,
+                      label: const Text('Open Browser'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF3B82F6),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.deviceAuth.verificationUri,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isDark ? Colors.white38 : Colors.black38,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Step 3
+                    _buildStep(
+                      isDark,
+                      step: '3',
+                      label: 'Enter the code and sign in',
                     ),
                     const SizedBox(height: 32),
 
@@ -370,6 +403,40 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildStep(bool isDark, {required String step, required String label}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: const Color(0xFF3B82F6),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            step,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: isDark ? Colors.white70 : Colors.black87,
+          ),
+        ),
+      ],
     );
   }
 

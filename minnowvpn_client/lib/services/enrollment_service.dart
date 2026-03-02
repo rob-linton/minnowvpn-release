@@ -640,6 +640,7 @@ class EnrollmentService {
         'vpn_ip': vpnIp,
         'bytes_sent': bytesSent,
         'bytes_received': bytesReceived,
+        'hostname': Platform.localHostname,
         'client_version': AppVersion.version,
         'platform_version': Platform.operatingSystemVersion,
       },
@@ -655,6 +656,7 @@ class EnrollmentService {
       body: {
         'event': 'connected',
         'vpn_ip': vpnIp,
+        'hostname': Platform.localHostname,
         'client_version': AppVersion.version,
         'platform_version': Platform.operatingSystemVersion,
       },
@@ -673,6 +675,7 @@ class EnrollmentService {
         'event': 'disconnected',
         'bytes_sent': bytesSent,
         'bytes_received': bytesReceived,
+        'hostname': Platform.localHostname,
         if (errorMessage != null) 'error_message': errorMessage,
       },
     );
