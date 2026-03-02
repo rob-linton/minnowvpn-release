@@ -4,17 +4,17 @@
 /// Application version information
 class AppVersion {
   /// Semantic version string (e.g., "1.0.0" or "1.0.0-beta.1")
-  static const String version = '1.1.0';
+  static const String version = '1.1.1';
 
   /// Build number for app stores (derived from version: major*10000 + minor*100 + patch)
-  static const int buildNumber = 10100;
+  static const int buildNumber = 10101;
 
   /// Git commit hash (short form)
-  static const String gitCommit = 'c42808a';
+  static const String gitCommit = 'afadf9f';
 
   /// Build timestamp (ISO 8601)
-  static const String buildDate = '2026-02-03T12:04:34Z';
+  static const String buildDate = '2026-03-02T12:29:30Z';
 
   /// Full version string for display
-  static const String fullVersion = '1.1.0 (c42808a)';
+  static const String fullVersion = '1.1.1 (afadf9f)';
 }

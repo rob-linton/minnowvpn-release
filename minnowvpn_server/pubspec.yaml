@@ -1,6 +1,6 @@
 name: minnowvpn_server
 description: MinnowVPN Management API Server
-version: 1.1.0
+version: 1.1.1
 publish_to: none
 
 environment:
