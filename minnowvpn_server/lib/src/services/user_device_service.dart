@@ -126,7 +126,25 @@ class UserDeviceService {
         );
       }
 
-      // Device doesn't exist - check limit before creating
+      // Not found under current user — check if the same hardware_id exists under
+      // a different user (e.g. device switched from local account to SSO account).
+      // If found, reassign it to the current user instead of creating a duplicate.
+      final crossUserDevice =
+          await clientRepo.getByHardwareId(deviceInfo.hardwareId);
+      if (crossUserDevice != null) {
+        _log.info(
+          'hardware_id ${deviceInfo.hardwareId} found under user '
+          '${crossUserDevice.userId} — reassigning to $userId',
+        );
+        return await _reassignDevice(
+          crossUserDevice,
+          userId: userId,
+          deviceInfo: deviceInfo,
+          generateConfig: generateConfig,
+        );
+      }
+
+      // Device doesn't exist anywhere - check limit before creating
       if (hasReachedLimit) {
         return DeviceProvisionResult.failure(
           errorCode: 'DEVICE_LIMIT_EXCEEDED',
@@ -147,6 +165,74 @@ class UserDeviceService {
         errorMessage: 'Failed to provision device',
       );
     }
+  }
+
+  /// Reassign an existing device (from another user) to the current user.
+  /// Keeps the same assigned IP. Updates keys if the client sent a new public key.
+  Future<DeviceProvisionResult> _reassignDevice(
+    Client existing, {
+    required String userId,
+    required DeviceProvisionRequest deviceInfo,
+    required bool generateConfig,
+  }) async {
+    String? newPublicKey;
+    String? newPrivateKeyEnc;
+    String? newPresharedKey;
+
+    // If the client provides a new public key (fresh login generates new keypair),
+    // validate and accept it so the WireGuard config stays in sync.
+    if (deviceInfo.publicKey != null &&
+        deviceInfo.publicKey != existing.publicKey) {
+      try {
+        final keyBytes = base64.decode(deviceInfo.publicKey!);
+        if (keyBytes.length != 32) {
+          return DeviceProvisionResult.failure(
+            errorCode: 'INVALID_PUBLIC_KEY',
+            errorMessage: 'Invalid public key: must be 32 bytes (X25519)',
+          );
+        }
+      } catch (_) {
+        return DeviceProvisionResult.failure(
+          errorCode: 'INVALID_PUBLIC_KEY',
+          errorMessage: 'Invalid public key: not valid base64',
+        );
+      }
+      newPublicKey = deviceInfo.publicKey;
+      newPrivateKeyEnc = ''; // Private key lives on client only
+      newPresharedKey = await keyService.generatePresharedKey();
+    }
+
+    final reassigned = await clientRepo.reassignDeviceToUser(
+      existing.id,
+      newUserId: userId,
+      hostname: deviceInfo.hostname,
+      platform: deviceInfo.platform,
+      platformVersion: deviceInfo.platformVersion,
+      clientVersion: deviceInfo.clientVersion,
+      newPublicKey: newPublicKey,
+      newPrivateKeyEnc: newPrivateKeyEnc,
+      newPresharedKey: newPresharedKey,
+    );
+
+    if (reassigned == null) {
+      return DeviceProvisionResult.failure(
+        errorCode: 'PROVISIONING_FAILED',
+        errorMessage: 'Failed to reassign device',
+      );
+    }
+
+    String? config;
+    if (generateConfig && reassigned.isApproved) {
+      config = await _generateWireGuardConfig(reassigned);
+    }
+
+    // isNewDevice=true when public key changed so the route handler syncs the
+    // updated peer to the VPN daemon (new public key must be registered).
+    return DeviceProvisionResult.success(
+      device: reassigned,
+      isNewDevice: newPublicKey != null,
+      wireguardConfig: config,
+    );
   }
 
   /// Create a new device for a user

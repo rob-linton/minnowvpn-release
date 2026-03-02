@@ -275,8 +275,17 @@ class ClientRepository {
     return storedHash == tokenHash;
   }
 
-  /// Delete a client
+  /// Delete a client and its dependent log records.
+  /// connection_log and error_log lack ON DELETE CASCADE so must be cleared first.
   Future<bool> delete(String id) async {
+    await db.execute(
+      'DELETE FROM connection_log WHERE client_id = @id',
+      {'id': id},
+    );
+    await db.execute(
+      'DELETE FROM error_log WHERE client_id = @id',
+      {'id': id},
+    );
     final result = await db.execute(
       'DELETE FROM clients WHERE id = @id',
       {'id': id},
@@ -478,6 +487,51 @@ class ClientRepository {
       WHERE id = @clientId AND user_id IS NULL
       RETURNING *
     ''', {'clientId': clientId, 'userId': userId});
+
+    if (result.isEmpty) return null;
+    return Client.fromRow(result.first.toColumnMap());
+  }
+
+  /// Reassign a device to a different user (cross-user hardware_id deduplication).
+  /// Updates user_id and optionally keys/platform info. Keeps the same assigned IP.
+  Future<Client?> reassignDeviceToUser(
+    String deviceId, {
+    required String newUserId,
+    String? hostname,
+    String? platform,
+    String? platformVersion,
+    String? clientVersion,
+    String? newPublicKey,
+    String? newPrivateKeyEnc,
+    String? newPresharedKey,
+  }) async {
+    final result = await db.execute('''
+      UPDATE clients
+      SET user_id = @userId,
+          user_email = NULL,
+          user_name = NULL,
+          hostname = COALESCE(@hostname, hostname),
+          platform = COALESCE(@platform, platform),
+          platform_version = COALESCE(@platformVersion, platform_version),
+          client_version = COALESCE(@clientVersion, client_version),
+          public_key = COALESCE(@publicKey, public_key),
+          private_key_enc = COALESCE(@privateKeyEnc, private_key_enc),
+          preshared_key = COALESCE(@presharedKey, preshared_key),
+          last_seen_at = NOW(),
+          updated_at = NOW()
+      WHERE id = @id
+      RETURNING *
+    ''', {
+      'id': deviceId,
+      'userId': newUserId,
+      'hostname': hostname,
+      'platform': platform,
+      'platformVersion': platformVersion,
+      'clientVersion': clientVersion,
+      'publicKey': newPublicKey,
+      'privateKeyEnc': newPrivateKeyEnc,
+      'presharedKey': newPresharedKey,
+    });
 
     if (result.isEmpty) return null;
     return Client.fromRow(result.first.toColumnMap());

@@ -231,9 +231,20 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () {
-              ref.read(clientsProvider.notifier).deleteClient(client.id);
+            onPressed: () async {
               Navigator.of(context).pop();
+              try {
+                await ref.read(clientsProvider.notifier).deleteClient(client.id);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to delete client: $e'),
+                      backgroundColor: AppTheme.error,
+                    ),
+                  );
+                }
+              }
             },
             style: FilledButton.styleFrom(backgroundColor: AppTheme.error),
             child: const Text('Delete'),
