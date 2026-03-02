@@ -79,4 +79,5 @@ LABEL com.centurylinklabs.watchtower.enable="true"
 # Run daemon in server mode
 # --daemon: Run as HTTP REST API service
 # --http-port 51821: HTTP API port (VPN uses 51820)
-CMD ["minnowvpn", "--daemon", "--http-port", "51821"]
+# --http-host 0.0.0.0: Bind to all interfaces (required for Docker container-to-host communication)
+CMD ["minnowvpn", "--daemon", "--http-port", "51821", "--http-host", "0.0.0.0"]
