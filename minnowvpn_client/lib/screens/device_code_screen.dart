@@ -75,6 +75,10 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
             onPageFinished: (_) => setState(() => _webViewLoading = false),
             onWebResourceError: (error) {
               debugPrint('WebView error: ${error.description}');
+              // Dismiss the loading overlay if the main frame itself fails to load
+              if (error.isForMainFrame == true && _webViewLoading) {
+                setState(() => _webViewLoading = false);
+              }
             },
             onNavigationRequest: (request) {
               // Prevent WebView from handling our custom deep-link scheme
@@ -274,7 +278,7 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
           _buildTitleBar(isDark),
           Expanded(
             child: _webViewController != null
-                ? _buildWebViewLayout(isDark, theme)
+                ? _buildWebViewLayout(isDark)
                 : _buildCodeLayout(isDark, theme),
           ),
         ],
@@ -286,7 +290,7 @@ class _DeviceCodeScreenState extends ConsumerState<DeviceCodeScreen> {
   // WebView layout (macOS / Windows when verificationUriComplete is available)
   // ---------------------------------------------------------------------------
 
-  Widget _buildWebViewLayout(bool isDark, ThemeData theme) {
+  Widget _buildWebViewLayout(bool isDark) {
     // URL with code pre-filled — used for all "open in browser" fallbacks
     final fallbackUrl = widget.deviceAuth.verificationUriComplete ??
         widget.deviceAuth.verificationUri;
