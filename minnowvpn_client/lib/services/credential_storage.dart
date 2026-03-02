@@ -140,16 +140,26 @@ class CredentialStorage {
   // Profile and device ID live in SharedPreferences (non-sensitive).
   // ═══════════════════════════════════════════════════════════════════
 
-  /// Get stored user auth tokens (single Keychain read)
+  /// Get stored user auth tokens (single Keychain read).
+  /// Migrates from old separate keys on first read.
   Future<UserAuthTokens?> getUserAuthTokens() async {
     final raw = await _storage.read(key: _userAuthKey);
-    if (raw == null) return null;
-    try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      return UserAuthTokens.fromJson(json);
-    } catch (_) {
-      return null;
+    if (raw != null) {
+      try {
+        return UserAuthTokens.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {}
     }
+    // One-time migration from old separate keys
+    final accessToken = await _storage.read(key: '${_keyPrefix}user_access_token');
+    if (accessToken == null) return null;
+    final refreshToken = await _storage.read(key: '${_keyPrefix}user_refresh_token');
+    final tokens = UserAuthTokens(accessToken: accessToken, refreshToken: refreshToken);
+    await setUserAuthTokens(tokens);
+    await Future.wait([
+      _storage.delete(key: '${_keyPrefix}user_access_token'),
+      _storage.delete(key: '${_keyPrefix}user_refresh_token'),
+    ]);
+    return tokens;
   }
 
   /// Store user auth tokens securely (single Keychain write)
@@ -162,32 +172,50 @@ class CredentialStorage {
     final prefs = await SharedPreferences.getInstance();
     await Future.wait([
       _storage.delete(key: _userAuthKey),
+      // Also clear old keys in case they were never migrated
+      _storage.delete(key: '${_keyPrefix}user_access_token'),
+      _storage.delete(key: '${_keyPrefix}user_refresh_token'),
+      _storage.delete(key: '${_keyPrefix}user_profile'),
+      _storage.delete(key: '${_keyPrefix}user_device_id'),
       prefs.remove(_userProfilePrefKey),
       prefs.remove(_userDeviceIdPrefKey),
     ]);
   }
 
-  /// Check if user is logged in (single Keychain read)
+  /// Check if user is logged in (single Keychain read).
+  /// Falls back to old key for migration compatibility.
   Future<bool> isUserLoggedIn() async {
     final raw = await _storage.read(key: _userAuthKey);
-    if (raw == null) return false;
-    try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      final token = json['access_token'] as String?;
-      return token != null && token.isNotEmpty;
-    } catch (_) {
-      return false;
+    if (raw != null) {
+      try {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        final token = json['access_token'] as String?;
+        if (token != null && token.isNotEmpty) return true;
+      } catch (_) {}
     }
+    // Check old key (migration not yet run)
+    final oldToken = await _storage.read(key: '${_keyPrefix}user_access_token');
+    return oldToken != null && oldToken.isNotEmpty;
   }
 
-  /// Get stored user profile (SharedPreferences — not sensitive)
+  /// Get stored user profile (SharedPreferences — not sensitive).
+  /// Migrates from old Keychain key on first read.
   Future<UserProfile?> getUserProfile() async {
     final prefs = await SharedPreferences.getInstance();
     final profileJson = prefs.getString(_userProfilePrefKey);
-    if (profileJson == null) return null;
+    if (profileJson != null) {
+      try {
+        return UserProfile.fromJson(jsonDecode(profileJson) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+    // One-time migration from old Keychain key
+    final oldJson = await _storage.read(key: '${_keyPrefix}user_profile');
+    if (oldJson == null) return null;
     try {
-      final data = jsonDecode(profileJson) as Map<String, dynamic>;
-      return UserProfile.fromJson(data);
+      final profile = UserProfile.fromJson(jsonDecode(oldJson) as Map<String, dynamic>);
+      await setUserProfile(profile);
+      await _storage.delete(key: '${_keyPrefix}user_profile');
+      return profile;
     } catch (_) {
       return null;
     }
@@ -199,10 +227,19 @@ class CredentialStorage {
     await prefs.setString(_userProfilePrefKey, jsonEncode(profile.toJson()));
   }
 
-  /// Get stored user device ID (SharedPreferences — not sensitive)
+  /// Get stored user device ID (SharedPreferences — not sensitive).
+  /// Migrates from old Keychain key on first read.
   Future<String?> getUserDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_userDeviceIdPrefKey);
+    final id = prefs.getString(_userDeviceIdPrefKey);
+    if (id != null) return id;
+    // One-time migration from old Keychain key
+    final oldId = await _storage.read(key: '${_keyPrefix}user_device_id');
+    if (oldId != null) {
+      await setUserDeviceId(oldId);
+      await _storage.delete(key: '${_keyPrefix}user_device_id');
+    }
+    return oldId;
   }
 
   /// Store user device ID (SharedPreferences — not sensitive)
@@ -255,21 +292,31 @@ class CredentialStorage {
   // with {config, version} — one prompt covers both fields.
   // ═══════════════════════════════════════════════════════════════════
 
-  /// Get stored VPN config (single Keychain read)
+  /// Get stored VPN config (single Keychain read).
+  /// Migrates from old separate keys on first read.
   Future<StoredVpnConfig?> getVpnConfig() async {
     final raw = await _storage.read(key: _vpnStateKey);
-    if (raw == null) return null;
-    try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      final config = json['config'] as String?;
-      if (config == null) return null;
-      return StoredVpnConfig(
-        config: config,
-        version: json['version'] as String? ?? '',
-      );
-    } catch (_) {
-      return null;
+    if (raw != null) {
+      try {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        final config = json['config'] as String?;
+        if (config == null) return null;
+        return StoredVpnConfig(
+          config: config,
+          version: json['version'] as String? ?? '',
+        );
+      } catch (_) {}
     }
+    // One-time migration from old separate keys
+    final oldConfig = await _storage.read(key: '${_keyPrefix}vpn_config');
+    if (oldConfig == null) return null;
+    final oldVersion = await _storage.read(key: '${_keyPrefix}config_version') ?? '';
+    await setVpnConfig(oldConfig, oldVersion);
+    await Future.wait([
+      _storage.delete(key: '${_keyPrefix}vpn_config'),
+      _storage.delete(key: '${_keyPrefix}config_version'),
+    ]);
+    return StoredVpnConfig(config: oldConfig, version: oldVersion);
   }
 
   /// Store VPN config securely (single Keychain write)
@@ -280,21 +327,27 @@ class CredentialStorage {
     );
   }
 
-  /// Get config version for update checking (single Keychain read)
+  /// Get config version for update checking (single Keychain read).
+  /// Falls back to old key if migration hasn't run yet.
   Future<String?> getConfigVersion() async {
     final raw = await _storage.read(key: _vpnStateKey);
-    if (raw == null) return null;
-    try {
-      final json = jsonDecode(raw) as Map<String, dynamic>;
-      return json['version'] as String?;
-    } catch (_) {
-      return null;
+    if (raw != null) {
+      try {
+        final json = jsonDecode(raw) as Map<String, dynamic>;
+        return json['version'] as String?;
+      } catch (_) {}
     }
+    // Check old key (migration not yet run via getVpnConfig)
+    return _storage.read(key: '${_keyPrefix}config_version');
   }
 
-  /// Clear VPN config
+  /// Clear VPN config (also clears old keys)
   Future<void> clearVpnConfig() async {
-    await _storage.delete(key: _vpnStateKey);
+    await Future.wait([
+      _storage.delete(key: _vpnStateKey),
+      _storage.delete(key: '${_keyPrefix}vpn_config'),
+      _storage.delete(key: '${_keyPrefix}config_version'),
+    ]);
   }
 
   // ═══════════════════════════════════════════════════════════════════
