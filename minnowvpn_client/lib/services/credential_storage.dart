@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Secure credential storage service
 ///
@@ -210,14 +211,18 @@ class CredentialStorage {
   // SERVER URL
   // ═══════════════════════════════════════════════════════════════════
 
-  /// Store the user-entered server URL
+  /// Store the user-entered server URL (SharedPreferences — not sensitive)
   Future<void> setServerUrl(String url) async {
-    await _storage.write(key: _serverUrlKey, value: url);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_serverUrlKey, url);
+    // Remove any legacy entry from the Keychain
+    await _storage.delete(key: _serverUrlKey);
   }
 
-  /// Get stored server URL
+  /// Get stored server URL (SharedPreferences — not sensitive)
   Future<String?> getServerUrl() async {
-    return _storage.read(key: _serverUrlKey);
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_serverUrlKey);
   }
 
   // ═══════════════════════════════════════════════════════════════════
