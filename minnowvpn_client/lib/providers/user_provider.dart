@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
@@ -159,19 +161,26 @@ class UserNotifier extends StateNotifier<UserState> {
 
   /// Load stored authentication from secure storage
   Future<void> _loadStoredAuth() async {
-    final tokens = await _storage.getUserAuthTokens();
-    final profile = await _storage.getUserProfile();
-    final deviceId = await _storage.getUserDeviceId();
+    try {
+      final tokens = await _storage.getUserAuthTokens();
+      final profile = await _storage.getUserProfile();
+      final deviceId = await _storage.getUserDeviceId();
 
-    if (tokens != null && profile != null) {
-      state = state.copyWith(
-        isLoggedIn: true,
-        profile: profile,
-        deviceId: deviceId,
-      );
+      if (tokens != null && profile != null) {
+        state = state.copyWith(
+          isLoggedIn: true,
+          profile: profile,
+          deviceId: deviceId,
+        );
 
-      // Start token refresh timer
-      _startRefreshTimer();
+        // Start token refresh timer
+        _startRefreshTimer();
+      }
+    } on PlatformException catch (e) {
+      // Keychain access failed (e.g. errSecUserCanceled -128 on macOS when the
+      // keychain prompt is dismissed, or the app's code signing changed).
+      // Treat as no stored auth — the user will need to log in again.
+      debugPrint('Keychain access failed, treating as logged out: ${e.message}');
     }
   }
 
