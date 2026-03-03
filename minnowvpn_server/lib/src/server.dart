@@ -123,39 +123,9 @@ class MinnowVpnServer {
     }
 
     // Auto-start VPN tunnel from database config if daemon is idle
-    if (vpnDaemonClient.isConnected) {
-      try {
-        final status = await vpnDaemonClient.getStatus();
-        if (status['state'] == 'disconnected') {
-          final sc = await serverConfigRepo.get();
-          if (sc != null) {
-            final privateKey = await keyService.decryptPrivateKey(sc.privateKeyEnc);
-            final activeClients = await clientRepo.listActive();
-            final peers = activeClients.map((c) => PeerConfig(
-              publicKey: c.publicKey,
-              // Server-side AllowedIPs = peer's assigned IP only (not client-side routing)
-              allowedIps: ['${c.assignedIp}/32'],
-              presharedKey: c.presharedKey,
-            )).toList();
-
-            final wgConfig = configGenerator.generateServerConfig(
-              privateKey: privateKey,
-              address: sc.ipSubnet,
-              listenPort: sc.listenPort,
-              peers: peers,
-              mtu: sc.mtu,
-            );
-
-            await vpnDaemonClient.startServer(wgConfig);
-            _log.info('VPN server tunnel auto-started with ${peers.length} peers');
-          }
-        } else {
-          _log.info('VPN daemon already has active tunnel');
-        }
-      } catch (e) {
-        _log.warning('Could not auto-start VPN tunnel: $e');
-      }
-    }
+    // Uses a helper that retries if the daemon isn't ready yet (Docker startup race)
+    _autoStartVpnTunnel(vpnDaemonClient, serverConfigRepo, clientRepo,
+        keyService, configGenerator);
 
     // Initialize email service
     _emailService = EmailService(encryptionKey: config.encryptionKey);
@@ -448,5 +418,63 @@ class MinnowVpnServer {
     await _server?.close();
     await _database?.close();
     _log.info('Server stopped');
+  }
+
+  /// Auto-start VPN tunnel, retrying if daemon isn't ready yet (Docker startup race)
+  void _autoStartVpnTunnel(
+    VpnDaemonClient vpnDaemonClient,
+    ServerConfigRepository serverConfigRepo,
+    ClientRepository clientRepo,
+    KeyService keyService,
+    ConfigGeneratorService configGenerator,
+  ) async {
+    // Retry up to 6 times with 5-second delays (30 seconds total)
+    for (var attempt = 1; attempt <= 6; attempt++) {
+      try {
+        if (!vpnDaemonClient.isConnected) {
+          await vpnDaemonClient.connect();
+          _log.info('VPN daemon client connected (attempt $attempt)');
+        }
+
+        final status = await vpnDaemonClient.getStatus();
+        if (status['state'] != 'disconnected') {
+          _log.info('VPN daemon already has active tunnel');
+          return;
+        }
+
+        final sc = await serverConfigRepo.get();
+        if (sc == null) {
+          _log.info('No server config in database - VPN tunnel not started');
+          return;
+        }
+
+        final privateKey = await keyService.decryptPrivateKey(sc.privateKeyEnc);
+        final activeClients = await clientRepo.listActive();
+        final peers = activeClients.map((c) => PeerConfig(
+          publicKey: c.publicKey,
+          allowedIps: ['${c.assignedIp}/32'],
+          presharedKey: c.presharedKey,
+        )).toList();
+
+        final wgConfig = configGenerator.generateServerConfig(
+          privateKey: privateKey,
+          address: sc.ipSubnet,
+          listenPort: sc.listenPort,
+          peers: peers,
+          mtu: sc.mtu,
+        );
+
+        await vpnDaemonClient.startServer(wgConfig);
+        _log.info('VPN server tunnel auto-started with ${peers.length} peers');
+        return;
+      } catch (e) {
+        if (attempt < 6) {
+          _log.info('VPN daemon not ready (attempt $attempt/6), retrying in 5s...');
+          await Future.delayed(const Duration(seconds: 5));
+        } else {
+          _log.warning('Could not auto-start VPN tunnel after 6 attempts: $e');
+        }
+      }
+    }
   }
 }
