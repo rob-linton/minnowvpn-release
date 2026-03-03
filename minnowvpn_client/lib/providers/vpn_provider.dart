@@ -109,6 +109,7 @@ class VpnNotifier extends StateNotifier<VpnState> {
   StreamSubscription<Map<String, dynamic>>? _autoConnectRetrySub;
   Timer? _reconnectTimer;
   Timer? _heartbeatTimer;
+  Timer? _handshakeWatchdog;
   VpnConnectionState? _previousState;
   int _daemonReconnectAttempts = 0;
 
@@ -173,18 +174,26 @@ class VpnNotifier extends StateNotifier<VpnState> {
     // Report connection events to server
     if (currentState == VpnConnectionState.connected &&
         previousState != VpnConnectionState.connected) {
-      // Connected - report to server, start heartbeat
+      // Connected - report to server, start heartbeat + handshake watchdog
       _reportConnected(status);
       _startHeartbeat();
+      _startHandshakeWatchdog();
     } else if (currentState == VpnConnectionState.disconnected &&
         previousState == VpnConnectionState.connected) {
       // Disconnected - report to server and stop heartbeat
       _reportDisconnected(status);
       _stopHeartbeat();
+      _handshakeWatchdog?.cancel();
     } else if (currentState == VpnConnectionState.error) {
       // Error - report to server and stop heartbeat
       _reportDisconnected(status, errorMessage: status.errorMessage);
       _stopHeartbeat();
+      _handshakeWatchdog?.cancel();
+    }
+
+    // Clear watchdog warning once data starts flowing
+    if (currentState == VpnConnectionState.connected && status.bytesReceived > 0) {
+      _handshakeWatchdog?.cancel();
     }
   }
 
@@ -223,6 +232,66 @@ class VpnNotifier extends StateNotifier<VpnState> {
   void _stopHeartbeat() {
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+  }
+
+  /// Start watchdog that detects failed handshakes (connected but no data flowing).
+  /// If bytesReceived is still 0 after 15 seconds, the connection is likely dead
+  /// (e.g., server was reset and no longer recognizes our keys).
+  void _startHandshakeWatchdog() {
+    _handshakeWatchdog?.cancel();
+    _handshakeWatchdog = Timer(const Duration(seconds: 15), () async {
+      if (!state.status.isConnected) return;
+      if (state.status.bytesReceived > 0) return;
+
+      debugPrint('Handshake watchdog: 0 bytes after 15s — connection appears dead');
+      state = state.copyWith(
+        error: 'Not connected',
+      );
+
+      // Disconnect the dead tunnel and try to validate with server
+      try {
+        await _client.disconnectVpn();
+      } catch (_) {}
+
+      // Validate device with server — if rejected, clear stale config
+      await _validateDeviceOrClearConfig();
+    });
+  }
+
+  /// Validate our device token with the server. If it's rejected (401/403/404),
+  /// clear cached config so the user is forced to re-login with fresh keys.
+  Future<bool> _validateDeviceOrClearConfig() async {
+    if (_enrollment == null) return true;
+
+    try {
+      // Try a lightweight server call that requires valid device auth
+      await _enrollment.sendHeartbeat(vpnIp: state.status.vpnIp);
+      return true; // Device is valid
+    } catch (e) {
+      final msg = e.toString();
+      if (msg.contains('401') || msg.contains('403') || msg.contains('404') ||
+          msg.contains('Unauthorized') || msg.contains('device')) {
+        debugPrint('Device rejected by server — clearing stale config');
+        await _clearAllCredentials();
+        return false;
+      }
+      // Network error — don't clear, might just be connectivity issue
+      return true;
+    }
+  }
+
+  /// Clear all cached VPN credentials and config (forces re-login)
+  Future<void> _clearAllCredentials() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_configKey);
+    state = state.copyWith(
+      savedConfig: null,
+      error: 'Session expired. Please sign in again.',
+    );
+    // Clear secure storage too
+    try {
+      await CredentialStorage.instance.clearAll();
+    } catch (_) {}
   }
 
   /// Send heartbeat to server with current status
@@ -436,6 +505,15 @@ class VpnNotifier extends StateNotifier<VpnState> {
     if (!state.isDaemonConnected) return;
 
     debugPrint('Auto-connect: starting');
+
+    // Step 0: Validate device with server before connecting (detects server wipe/reset)
+    if (_enrollment != null) {
+      final valid = await _validateDeviceOrClearConfig();
+      if (!valid) {
+        debugPrint('Auto-connect: device rejected by server, config cleared');
+        return;
+      }
+    }
 
     // Step 1: If saved config is corrupt, replace it with a fresh one from server
     if (!_isValidConfig(config)) {
