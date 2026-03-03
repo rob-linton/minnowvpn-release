@@ -8,6 +8,7 @@ import '../repositories/client_repository.dart';
 import '../repositories/server_config_repository.dart';
 import '../repositories/user_repository.dart';
 import 'key_service.dart';
+import 'vpn_daemon_client.dart';
 
 /// Request for device provisioning during login
 class DeviceProvisionRequest {
@@ -72,6 +73,7 @@ class UserDeviceService {
   final ServerConfigRepository serverConfigRepo;
   final KeyService keyService;
   final Database db;
+  final VpnDaemonClient? vpnDaemonClient;
 
   final _log = Logger('UserDeviceService');
 
@@ -81,6 +83,7 @@ class UserDeviceService {
     required this.serverConfigRepo,
     required this.keyService,
     required this.db,
+    this.vpnDaemonClient,
   });
 
   /// Provision a device for a user during login
@@ -408,6 +411,27 @@ class UserDeviceService {
         errorCode: 'KEY_REGENERATION_FAILED',
         errorMessage: 'Failed to regenerate device keys',
       );
+    }
+
+    // Sync updated peer to VPN daemon (remove old key, add new key)
+    if (vpnDaemonClient != null) {
+      try {
+        if (!vpnDaemonClient!.isConnected) {
+          await vpnDaemonClient!.connect();
+        }
+        // Remove old peer and add new one with updated key
+        try {
+          await vpnDaemonClient!.removePeer(device.publicKey);
+        } catch (_) {} // Old peer might not exist
+        await vpnDaemonClient!.addPeer(
+          publicKey: updatedDevice.publicKey,
+          allowedIps: ['${updatedDevice.assignedIp}/32'],
+          presharedKey: updatedDevice.presharedKey,
+        );
+        _log.info('Synced updated peer key to VPN daemon: ${updatedDevice.id}');
+      } catch (e) {
+        _log.warning('Could not sync updated peer to VPN daemon: $e');
+      }
     }
 
     // Generate config if requested

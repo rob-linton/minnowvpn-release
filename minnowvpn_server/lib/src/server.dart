@@ -182,6 +182,7 @@ class MinnowVpnServer {
       serverConfigRepo: serverConfigRepo,
       keyService: keyService,
       db: _database!,
+      vpnDaemonClient: vpnDaemonClient,
     );
 
     // Initialize middleware
