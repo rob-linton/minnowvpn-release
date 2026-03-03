@@ -76,22 +76,72 @@ String pgToString(dynamic value) {
 
 /// Parse INET[] array, optionally stripping CIDR suffix.
 /// Handles List (decoded array), UndecodedBytes, and String representations.
+/// The postgres v3 driver may return inet[] as:
+///   - List<UndecodedBytes> (each element is a CIDR binary blob)
+///   - List with single element containing the raw PG binary array
+///   - UndecodedBytes (entire array as raw bytes)
+///   - String (text representation like "{0.0.0.0/0}")
 List<String> parseInetArray(dynamic value, {bool stripCidr = false}) {
   if (value == null) return [];
 
-  // If the driver decoded it as a proper List, map each element
-  if (value is List) {
-    return value.map((e) {
-      final str = pgToString(e);
-      if (stripCidr) {
-        final slashIndex = str.indexOf('/');
-        return slashIndex > 0 ? str.substring(0, slashIndex) : str;
-      }
-      return str;
-    }).toList();
+  // Helper to strip CIDR if needed
+  String _maybeTrim(String str) {
+    if (stripCidr) {
+      final slashIndex = str.indexOf('/');
+      return slashIndex > 0 ? str.substring(0, slashIndex) : str;
+    }
+    return str;
   }
 
-  // UndecodedBytes or String: parse PostgreSQL array text format {val1,val2}
+  // Helper to parse PostgreSQL text array format: {val1,val2,...}
+  List<String> _parseTextArray(String raw) {
+    raw = raw.trim();
+    if (raw.startsWith('{') && raw.endsWith('}')) {
+      raw = raw.substring(1, raw.length - 1);
+    }
+    if (raw.isEmpty) return [];
+    return raw.split(',')
+        .map((e) => _maybeTrim(e.trim()))
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  // If the driver decoded it as a List, try each element
+  if (value is List) {
+    if (value.isEmpty) return [];
+
+    // Check if elements are valid strings (already decoded)
+    if (value.first is String) {
+      return value.map((e) => _maybeTrim(e as String)).toList();
+    }
+
+    // Try pgToString on first element to see if it looks like an IP
+    final firstStr = pgToString(value.first);
+    if (RegExp(r'^[\d.:a-fA-F/]+$').hasMatch(firstStr)) {
+      // Each element is a properly decoded CIDR entry
+      return value.map((e) => _maybeTrim(pgToString(e))).toList();
+    }
+
+    // Likely a raw binary array blob — try parsing as text representation
+    final rawStr = pgToString(value.first);
+    if (rawStr.contains('{') || rawStr.contains('/')) {
+      return _parseTextArray(rawStr);
+    }
+
+    // Last resort: try to decode the raw bytes as a text array
+    if (value.first is UndecodedBytes) {
+      final bytes = (value.first as UndecodedBytes).bytes;
+      // Skip binary array header and extract text representation
+      final text = String.fromCharCodes(bytes.where((b) => b >= 32 && b < 127));
+      if (text.contains('.')) {
+        return _parseTextArray('{$text}');
+      }
+    }
+
+    return [];
+  }
+
+  // Single UndecodedBytes or String value
   String raw;
   if (value is UndecodedBytes) {
     raw = String.fromCharCodes(value.bytes);
@@ -101,19 +151,5 @@ List<String> parseInetArray(dynamic value, {bool stripCidr = false}) {
     return [];
   }
 
-  // Strip curly braces: {0.0.0.0/0,10.0.0.0/24} -> 0.0.0.0/0,10.0.0.0/24
-  raw = raw.trim();
-  if (raw.startsWith('{') && raw.endsWith('}')) {
-    raw = raw.substring(1, raw.length - 1);
-  }
-  if (raw.isEmpty) return [];
-
-  return raw.split(',').map((e) {
-    var str = e.trim();
-    if (stripCidr) {
-      final slashIndex = str.indexOf('/');
-      if (slashIndex > 0) str = str.substring(0, slashIndex);
-    }
-    return str;
-  }).where((s) => s.isNotEmpty).toList();
+  return _parseTextArray(raw);
 }
