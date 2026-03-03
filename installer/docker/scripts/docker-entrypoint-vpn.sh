@@ -26,11 +26,22 @@ else
     iptables -t nat -C POSTROUTING -s "$VPN_SUBNET" -o "$DEFAULT_IFACE" -j MASQUERADE 2>/dev/null \
         || iptables -t nat -A POSTROUTING -s "$VPN_SUBNET" -o "$DEFAULT_IFACE" -j MASQUERADE
 
-    # Allow forwarding for VPN traffic
-    iptables -C FORWARD -i tun+ -j ACCEPT 2>/dev/null \
-        || iptables -A FORWARD -i tun+ -j ACCEPT
-    iptables -C FORWARD -o tun+ -j ACCEPT 2>/dev/null \
-        || iptables -A FORWARD -o tun+ -j ACCEPT
+    # Allow forwarding for VPN traffic via DOCKER-USER chain.
+    # Docker inserts its own chains (DOCKER-USER, DOCKER-FORWARD) at the top of FORWARD,
+    # so rules added directly to FORWARD are never reached. DOCKER-USER is the official
+    # chain for custom forwarding rules when Docker manages iptables.
+    if iptables -L DOCKER-USER -n >/dev/null 2>&1; then
+        iptables -C DOCKER-USER -i tun+ -j ACCEPT 2>/dev/null \
+            || iptables -I DOCKER-USER -i tun+ -j ACCEPT
+        iptables -C DOCKER-USER -o tun+ -j ACCEPT 2>/dev/null \
+            || iptables -I DOCKER-USER -o tun+ -j ACCEPT
+    else
+        # Fallback for non-Docker environments
+        iptables -C FORWARD -i tun+ -j ACCEPT 2>/dev/null \
+            || iptables -I FORWARD -i tun+ -j ACCEPT
+        iptables -C FORWARD -o tun+ -j ACCEPT 2>/dev/null \
+            || iptables -I FORWARD -o tun+ -j ACCEPT
+    fi
 
     echo "[entrypoint] NAT rules configured successfully"
 fi
