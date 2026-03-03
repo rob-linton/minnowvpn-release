@@ -463,7 +463,7 @@ class UserDeviceService {
         final privateKey = await keyService.decryptPrivateKey(device.privateKeyEnc);
         config.writeln('PrivateKey = $privateKey');
       }
-      config.writeln('Address = ${device.assignedIp}/32');
+      config.writeln('Address = ${device.assignedIp}/24');
 
       if (serverConfig.dnsServers != null && serverConfig.dnsServers!.isNotEmpty) {
         config.writeln('DNS = ${serverConfig.dnsServers!.join(', ')}');

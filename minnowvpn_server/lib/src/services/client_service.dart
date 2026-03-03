@@ -211,7 +211,7 @@ class ClientService {
     // Build config without PrivateKey (client holds it)
     final config = StringBuffer();
     config.writeln('[Interface]');
-    config.writeln('Address = ${updated.assignedIp}/32');
+    config.writeln('Address = ${updated.assignedIp}/24');
     if (serverConfig.dnsServers != null && serverConfig.dnsServers!.isNotEmpty) {
       config.writeln('DNS = ${serverConfig.dnsServers!.join(', ')}');
     }
