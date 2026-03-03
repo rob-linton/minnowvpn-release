@@ -118,7 +118,7 @@ class Client {
           ? bytesToBase64(row['preshared_key'])
           : null,
       assignedIp: pgToString(row['assigned_ip']),
-      allowedIps: parseInetArray(row['allowed_ips']),
+      allowedIps: _parseAllowedIps(row['allowed_ips']),
       platform: row['platform'] as String?,
       platformVersion: row['platform_version'] as String?,
       clientVersion: row['client_version'] as String?,
@@ -138,6 +138,17 @@ class Client {
       updatedAt: row['updated_at'] as DateTime,
       expiresAt: row['expires_at'] as DateTime?,
     );
+  }
+
+  /// Parse allowed_ips from database, handling postgres v3 driver's inet[] encoding.
+  /// Falls back to default full-tunnel routes if parsing fails.
+  static List<String> _parseAllowedIps(dynamic value) {
+    const defaultRoutes = ['0.0.0.0/0', '::/0'];
+    final parsed = parseInetArray(value);
+    if (parsed.isEmpty) return defaultRoutes;
+    // Detect binary garbage from driver (contains null bytes or non-printable chars)
+    if (parsed.first.codeUnits.any((c) => c < 32)) return defaultRoutes;
+    return parsed;
   }
 
   Map<String, dynamic> toJson() {
