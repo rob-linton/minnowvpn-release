@@ -219,6 +219,7 @@ class MinnowVpnServer {
       logRepo,
       serverConfigRepo: serverConfigRepo,
       keyService: keyService,
+      serverDomain: config.serverDomain,
       redis: _redis,
     );
     router.mount('/api/v1/auth', authRoutes.router.call);

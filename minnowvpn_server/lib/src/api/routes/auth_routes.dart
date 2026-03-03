@@ -21,6 +21,7 @@ class AuthRoutes {
   final ServerConfigRepository serverConfigRepo;
   final KeyService keyService;
   final String jwtSecret;
+  final String serverDomain;
   final RedisService? redis;
 
   final _log = Logger('AuthRoutes');
@@ -32,6 +33,7 @@ class AuthRoutes {
     this.logRepo, {
     required this.serverConfigRepo,
     required this.keyService,
+    required this.serverDomain,
     this.redis,
   });
 
@@ -115,7 +117,7 @@ class AuthRoutes {
         await serverConfigRepo.upsert(
           privateKeyEnc: privateKeyEnc,
           publicKey: publicKey,
-          endpoint: 'vpn.example.com:51820', // Placeholder - admin must configure
+          endpoint: '$serverDomain:51820',
           listenPort: 51820,
           ipSubnet: '10.0.0.0/24',
           dnsServers: ['1.1.1.1', '8.8.8.8'],
