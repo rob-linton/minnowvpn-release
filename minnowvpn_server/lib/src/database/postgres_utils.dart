@@ -74,17 +74,46 @@ String pgToString(dynamic value) {
   return String.fromCharCodes(bytes);
 }
 
-/// Parse INET[] array, optionally stripping CIDR suffix
+/// Parse INET[] array, optionally stripping CIDR suffix.
+/// Handles List (decoded array), UndecodedBytes, and String representations.
 List<String> parseInetArray(dynamic value, {bool stripCidr = false}) {
   if (value == null) return [];
-  if (value is! List) return [];
 
-  return value.map((e) {
-    final str = pgToString(e);
+  // If the driver decoded it as a proper List, map each element
+  if (value is List) {
+    return value.map((e) {
+      final str = pgToString(e);
+      if (stripCidr) {
+        final slashIndex = str.indexOf('/');
+        return slashIndex > 0 ? str.substring(0, slashIndex) : str;
+      }
+      return str;
+    }).toList();
+  }
+
+  // UndecodedBytes or String: parse PostgreSQL array text format {val1,val2}
+  String raw;
+  if (value is UndecodedBytes) {
+    raw = String.fromCharCodes(value.bytes);
+  } else if (value is String) {
+    raw = value;
+  } else {
+    return [];
+  }
+
+  // Strip curly braces: {0.0.0.0/0,10.0.0.0/24} -> 0.0.0.0/0,10.0.0.0/24
+  raw = raw.trim();
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    raw = raw.substring(1, raw.length - 1);
+  }
+  if (raw.isEmpty) return [];
+
+  return raw.split(',').map((e) {
+    var str = e.trim();
     if (stripCidr) {
       final slashIndex = str.indexOf('/');
-      return slashIndex > 0 ? str.substring(0, slashIndex) : str;
+      if (slashIndex > 0) str = str.substring(0, slashIndex);
     }
     return str;
-  }).toList();
+  }).where((s) => s.isNotEmpty).toList();
 }

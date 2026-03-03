@@ -18,6 +18,7 @@ import '../widgets/welcome_hero.dart';
 import 'about_screen.dart';
 import 'enrollment_screen.dart';
 import 'login_screen.dart';
+import 'manual_config_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -415,12 +416,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 TextButton.icon(
                   onPressed: isTransitioning
                       ? null
-                      : () => _showEnrollmentScreen(context),
+                      : () => hasConfig
+                          ? _showManualConfigScreen(context, vpnState.savedConfig)
+                          : _showEnrollmentScreen(context),
                   icon: Icon(
                     hasConfig ? Icons.settings : Icons.vpn_key,
                     size: 18,
                   ),
-                  label: Text(hasConfig ? 'Change Config' : 'Enroll'),
+                  label: Text(hasConfig ? 'View Config' : 'Enroll'),
                 ),
                 // Show sign-out whenever a config exists — don't gate on isLoggedIn,
                 // which can be false if Keychain reads fail at startup.
@@ -480,6 +483,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _showEnrollmentScreen(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const EnrollmentScreen()),
+    );
+  }
+
+  void _showManualConfigScreen(BuildContext context, String? currentConfig) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ManualConfigScreen(initialConfig: currentConfig),
+      ),
     );
   }
 }
