@@ -353,7 +353,7 @@ class EnrollmentRoutes {
 
       await vpnDaemonClient!.addPeer(
         publicKey: client.publicKey,
-        allowedIps: client.allowedIps,
+        allowedIps: ['${client.assignedIp}/32'],
         presharedKey: client.presharedKey,
       );
     } catch (e) {

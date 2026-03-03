@@ -133,7 +133,8 @@ class MinnowVpnServer {
             final activeClients = await clientRepo.listActive();
             final peers = activeClients.map((c) => PeerConfig(
               publicKey: c.publicKey,
-              allowedIps: c.allowedIps,
+              // Server-side AllowedIPs = peer's assigned IP only (not client-side routing)
+              allowedIps: ['${c.assignedIp}/32'],
               presharedKey: c.presharedKey,
             )).toList();
 

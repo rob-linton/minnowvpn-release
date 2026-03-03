@@ -708,7 +708,7 @@ class UserAuthRoutes {
 
       await vpnDaemonClient!.addPeer(
         publicKey: client.publicKey,
-        allowedIps: client.allowedIps,
+        allowedIps: ['${client.assignedIp}/32'],
         presharedKey: client.presharedKey,
       );
       _log.info('Synced new peer to VPN daemon: ${client.id}');

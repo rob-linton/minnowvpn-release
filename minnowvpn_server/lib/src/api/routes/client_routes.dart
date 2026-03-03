@@ -112,10 +112,10 @@ class ClientRoutes {
         ipAddress: request.headers['x-forwarded-for'] ?? request.headers['x-real-ip'],
       );
 
-      // Sync peer to VPN daemon (best-effort)
+      // Sync peer to VPN daemon (best-effort, server-side uses assigned IP)
       await _syncAddPeerToDaemon(
         client.publicKey,
-        client.allowedIps,
+        ['${client.assignedIp}/32'],
         presharedKey: client.presharedKey,
       );
 
@@ -278,7 +278,7 @@ class ClientRoutes {
       // Add peer back to VPN daemon (allow new connections)
       await _syncAddPeerToDaemon(
         client.publicKey,
-        client.allowedIps,
+        ['${client.assignedIp}/32'],
         presharedKey: client.presharedKey,
       );
 
