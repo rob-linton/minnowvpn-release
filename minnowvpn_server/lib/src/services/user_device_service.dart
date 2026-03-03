@@ -101,8 +101,19 @@ class UserDeviceService {
       );
 
       if (existingDevice != null) {
-        // Device exists - update last seen and return
+        // Device exists - update last seen
         await clientRepo.updateLastSeen(existingDevice.id);
+
+        // If client sent a new public key (re-login with fresh keys), update it
+        if (deviceInfo.publicKey != null &&
+            deviceInfo.publicKey != existingDevice.publicKey) {
+          _log.info('Updating public key for device ${existingDevice.id} (re-login)');
+          return await _regenerateKeysForDevice(
+            existingDevice,
+            generateConfig,
+            newPublicKey: deviceInfo.publicKey,
+          );
+        }
 
         // Check if keys are expired and need regeneration
         if (existingDevice.isKeyExpired) {
