@@ -235,26 +235,19 @@ class VpnNotifier extends StateNotifier<VpnState> {
   }
 
   /// Start watchdog that detects failed handshakes (connected but no data flowing).
-  /// If bytesReceived is still 0 after 15 seconds, the connection is likely dead
-  /// (e.g., server was reset and no longer recognizes our keys).
+  /// Shows a warning but does NOT disconnect — the daemon handles reconnection.
   void _startHandshakeWatchdog() {
     _handshakeWatchdog?.cancel();
-    _handshakeWatchdog = Timer(const Duration(seconds: 15), () async {
+    // Use a longer timeout (60s) — keepalives alone don't increment byte counters
+    _handshakeWatchdog = Timer(const Duration(seconds: 60), () async {
       if (!state.status.isConnected) return;
       if (state.status.bytesReceived > 0) return;
 
-      debugPrint('Handshake watchdog: 0 bytes after 15s — connection appears dead');
+      debugPrint('Handshake watchdog: 0 bytes after 60s — connection may have issues');
+      // Just show a warning, don't disconnect
       state = state.copyWith(
-        error: 'Not connected',
+        error: 'Connection may have issues — no data received',
       );
-
-      // Disconnect the dead tunnel and try to validate with server
-      try {
-        await _client.disconnectVpn();
-      } catch (_) {}
-
-      // Validate device with server — if rejected, clear stale config
-      await _validateDeviceOrClearConfig();
     });
   }
 
