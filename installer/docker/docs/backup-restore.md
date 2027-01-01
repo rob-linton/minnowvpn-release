@@ -136,7 +136,7 @@ If the server is lost, restore to a new server:
 2. **Clone MinnowVPN**:
    ```bash
    git clone https://github.com/rob-linton/minnowvpn-release.git
-   cd minnowvpn
+   cd minnowvpn-release/installer/docker
    ```
 
 3. **Restore from backup**:

@@ -75,7 +75,6 @@ STATUS_MACOS=""
 STATUS_LINUX_AMD64=""
 STATUS_LINUX_ARM64=""
 STATUS_DOCKER=""
-STATUS_DEPLOY_SYNC=""
 FAILED_BUILDS=""
 
 # Options
@@ -267,33 +266,6 @@ build_docker() {
     fi
 }
 
-# Sync deployment repo
-sync_deploy_repo() {
-    log_step "Syncing Deployment Repo"
-
-    local deploy_repo="$HOME/src/minnowvpn"
-
-    if [[ ! -d "$deploy_repo" ]]; then
-        log_warn "Deployment repo not found at $deploy_repo - skipping sync"
-        STATUS_DEPLOY_SYNC="skipped"
-        return
-    fi
-
-    if $DRY_RUN; then
-        echo "Would run: installer/docker/scripts/sync-deploy-repo.sh $deploy_repo --commit --push"
-        STATUS_DEPLOY_SYNC="dry-run"
-        return
-    fi
-
-    if "$PROJECT_ROOT/installer/docker/scripts/sync-deploy-repo.sh" "$deploy_repo" --commit --push; then
-        STATUS_DEPLOY_SYNC="success"
-        log_success "Deployment repo synced"
-    else
-        STATUS_DEPLOY_SYNC="failed"
-        log_error "Deployment repo sync failed"
-    fi
-}
-
 # Print status with color
 print_status() {
     local status="$1"
@@ -339,11 +311,6 @@ print_summary() {
         echo "  Docker:          SKIPPED"
     elif [[ -n "$STATUS_DOCKER" ]]; then
         echo -e "  Docker:          $(print_status "$STATUS_DOCKER")"
-    fi
-
-    # Deploy sync
-    if [[ -n "$STATUS_DEPLOY_SYNC" ]]; then
-        echo -e "  Deploy Sync:     $(print_status "$STATUS_DEPLOY_SYNC")"
     fi
 
     # Windows note
@@ -392,7 +359,7 @@ print_summary() {
         echo "  2. Commit: git add -A && git commit -m \"Release $VERSION\""
         echo "  3. Tag: git tag -a \"v$VERSION\" -m \"Release $VERSION\""
         echo "  4. Push: git push origin main --tags"
-        echo "  5. Build Windows: Run 'makensis installer/windows/secureguard.nsi' on Windows"
+        echo "  5. Build Windows: Run 'makensis installer/windows/minnowvpn.nsi' on Windows"
     fi
 }
 
@@ -443,8 +410,6 @@ main() {
 
     if ! $SKIP_DOCKER; then
         build_docker
-        # Sync deployment repo after Docker images are pushed
-        sync_deploy_repo
     fi
 
     # Print summary

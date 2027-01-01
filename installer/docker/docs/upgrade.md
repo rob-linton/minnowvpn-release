@@ -95,7 +95,7 @@ docker compose logs dart-server | grep -i migrat
 | 1.0 → 1.1 | None | Standard upgrade |
 | 0.x → 1.0 | Config format change | Review `.env` file |
 
-Check the [CHANGELOG.md](../CHANGELOG.md) for detailed version notes.
+Check the commit history for detailed version notes.
 
 ## Upgrade Procedures by Type
 
@@ -136,8 +136,8 @@ docker compose logs --tail=50
 # Full backup
 ./scripts/backup.sh
 
-# Review breaking changes in changelog
-cat CHANGELOG.md
+# Review breaking changes since your version
+git log --oneline
 
 # Stop services
 docker compose down
