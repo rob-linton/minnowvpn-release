@@ -1,0 +1,34 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  daemon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: minnowvpn-service
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - run: cargo test --locked
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: dart:stable
+    defaults:
+      run:
+        working-directory: minnowvpn_server
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: dart pub get --enforce-lockfile
+      - run: dart analyze
