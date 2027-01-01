@@ -11,4 +11,4 @@ PRODUCT_NAME = minnowvpn_client
 PRODUCT_BUNDLE_IDENTIFIER = com.minnowvpn.client
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.minnowvpn. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026–2027 Rob Linton. MIT licence.

@@ -6,7 +6,6 @@
 ; - minnowvpn-service.exe in this directory
 ; - Optional: minnowvpn.ico (app icon)
 ; - Optional: welcome.bmp (installer sidebar image, 164x314 pixels)
-; - A LICENSE file in the repo root (or comment out the license page)
 
 ;--------------------------------
 ; Includes
@@ -55,7 +54,7 @@ VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
 ; Pages
 
 !insertmacro MUI_PAGE_WELCOME
-; Uncomment when LICENSE file exists in repo root:
+; Optional licence page:
 ; !insertmacro MUI_PAGE_LICENSE "..\..\LICENSE"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES

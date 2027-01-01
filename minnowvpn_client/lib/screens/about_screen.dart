@@ -98,7 +98,7 @@ class AboutScreen extends StatelessWidget {
 
                     // Copyright
                     Text(
-                      '© 2024-${DateTime.now().year} MinnowVPN',
+                      '© 2026–2027 Rob Linton · MIT licence',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.grey[600] : Colors.grey[500],

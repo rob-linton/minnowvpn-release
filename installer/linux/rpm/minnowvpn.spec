@@ -3,7 +3,7 @@ Version:        %{VERSION}
 Release:        1%{?dist}
 Summary:        MinnowVPN Client
 
-License:        Proprietary
+License:        MIT
 URL:            https://minnowvpn.example.com
 Source0:        minnowvpn-%{VERSION}.tar.gz
 

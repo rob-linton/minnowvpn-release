@@ -1,6 +1,6 @@
 # MinnowVPN Service
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Licence](https://img.shields.io/badge/Licence-MIT-blue.svg)](../LICENSE)
 [![Status](https://img.shields.io/badge/Status-Alpha-orange.svg)]()
 [![Under Development](https://img.shields.io/badge/Under%20Development-⚠️-yellow.svg)]()
 
@@ -14,9 +14,9 @@
 
 Like its namesake, MinnowVPN is deliberately small and nimble. No bloat, no unnecessary features—just a fast, focused VPN that does one thing well.
 
-MinnowVPN Service is the **open source core** of the [MinnowVPN](https://github.com/rob-linton/minnowvpn-release) platform. We believe the security-critical parts of a VPN should be transparent and auditable—so we've made the entire daemon available under the Apache 2.0 license. Inspect the code, verify the cryptography, or build it yourself.
+MinnowVPN Service is the core of [MinnowVPN](../README.md), and the only component that handles tunnel keys or packets. The security-critical part of a VPN should be open to inspection: read the code, verify the cryptography or build it yourself. The management server, web console and desktop clients live beside it in this repository.
 
-The full MinnowVPN platform adds a web management console, desktop clients, and enterprise features on top of this core. This repository focuses purely on the VPN daemon itself.
+This page is the daemon reference. For the architecture, the FIPS goal and the [known limitations](../README.md#known-limitations), see the [main README](../README.md).
 
 MinnowVPN Service implements the complete WireGuard protocol (Noise IKpsk2 handshake pattern) and operates in three modes:
 
@@ -514,9 +514,9 @@ Routes are tracked in a state file for crash recovery:
 
 ## Related Projects
 
-- [MinnowVPN](https://github.com/rob-linton/minnowvpn-release) - Docker deployment with web management console
+- [MinnowVPN](../README.md) - Architecture, management server, console and desktop clients
 - [boringtun](https://github.com/cloudflare/boringtun) - Cloudflare's WireGuard implementation (compatibility reference)
 
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
+Covered by the repository's [MIT licence](../LICENSE). Dependencies keep their own terms, see [THIRD_PARTY.md](../THIRD_PARTY.md).

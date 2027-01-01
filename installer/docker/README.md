@@ -304,4 +304,4 @@ docker compose build --build-arg TARGETPLATFORM=linux/arm64
 
 ## License
 
-See the main project LICENSE file.
+See the repository's [MIT licence](../../LICENSE).
