@@ -10,7 +10,7 @@ MinnowVPN implements the protocol described in the [WireGuard paper](https://www
 
 | Material | Where | Terms |
 | --- | --- | --- |
-| Published test values | Key pairs from [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748#section-6.1) in the tests, [verification programs](minnowvpn-service/src/bin/) and [example configurations](minnowvpn-service/docs/clients/) | Facts published by the IETF |
+| Published test values | Keys from [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748#section-5.2), sections 5.2 and 6.1, in the tests, [verification programs](minnowvpn-service/src/bin/) and [example configurations](minnowvpn-service/docs/clients/) | Facts published by the IETF |
 | Flutter project templates | Generated runner and build files in [minnowvpn_client](minnowvpn_client/) and [minnowvpn_console/web](minnowvpn_console/web/) | [BSD 3-Clause](https://github.com/flutter/flutter/blob/master/LICENSE), Copyright 2014 The Flutter Authors |
 
 ## Obtained separately
