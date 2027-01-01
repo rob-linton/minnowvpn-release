@@ -1,0 +1,86 @@
+# =============================================================================
+# MinnowVPN Caddy - Local Development Configuration
+# Uses Caddy's internal CA (self-signed) instead of Let's Encrypt
+# =============================================================================
+
+{
+    # Global options
+    admin 127.0.0.1:2019
+
+    # Logging
+    log {
+        output file /var/log/caddy/caddy.log
+        format json
+        level INFO
+    }
+}
+
+# Main domain (localhost) with Caddy internal CA
+{$DOMAIN} {
+    # Use Caddy's internal CA for localhost - no ACME needed
+    tls internal
+
+    # Access logging
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size 100mb
+            roll_keep 10
+            roll_keep_for 720h
+        }
+        format json {
+            time_format iso8601
+        }
+    }
+
+    # Health endpoint
+    handle /health {
+        respond "OK" 200
+    }
+
+    # API proxy
+    handle /api/* {
+        @websocket {
+            header Connection *Upgrade*
+            header Upgrade websocket
+        }
+        handle @websocket {
+            reverse_proxy dart-server:8080
+        }
+
+        reverse_proxy dart-server:8080 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+
+            transport http {
+                read_timeout 120s
+                write_timeout 120s
+            }
+        }
+    }
+
+    # Static console
+    handle {
+        reverse_proxy flutter-console:80 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+
+    encode gzip zstd
+}
+
+# HTTP redirect to HTTPS
+http://{$DOMAIN} {
+    redir https://{$DOMAIN}{uri} permanent
+}
